@@ -22,18 +22,18 @@ greaterThan(QT_MAJOR_VERSION, 4) {
 # winbuild dependencies
 win32 {
 #    BOOST_LIB_SUFFIX=-mgw49-mt-s-1_58
-    BOOST_INCLUDE_PATH=$$DEPSDIR/boost_1_58_0
-    BOOST_LIB_PATH=$$DEPSDIR/boost_1_58_0/stage/lib
-    BDB_INCLUDE_PATH=$$DEPSDIR/db-4.8.30.NC/build_unix
-    BDB_LIB_PATH=$$DEPSDIR/db-4.8.30.NC/build_unix
-    OPENSSL_INCLUDE_PATH=$$DEPSDIR/openssl-1.0.2j/include
-    OPENSSL_LIB_PATH=$$DEPSDIR/openssl-1.0.2j
-    MINIUPNPC_INCLUDE_PATH=$$DEPSDIR/miniupnpc
-    MINIUPNPC_LIB_PATH=$$DEPSDIR/miniupnpc
-    QRENCODE_INCLUDE_PATH=$$DEPSDIR/qrencode-3.4.3
-    QRENCODE_LIB_PATH=$$DEPSDIR/qrencode-3.4.3/.libs
-    GMP_INCLUDE_PATH=$$DEPSDIR/gmp-6.0.0
-    GMP_LIB_PATH=$$DEPSDIR/gmp-6.0.0/.libs
+    BOOST_INCLUDE_PATH=/ucrt64/include
+    BOOST_LIB_PATH=/ucrt64/lib
+    BDB_INCLUDE_PATH=/home/Administrator/db48/include
+    BDB_LIB_PATH=/home/Administrator/db48/lib
+    OPENSSL_INCLUDE_PATH=/ucrt64/include
+    OPENSSL_LIB_PATH=/ucrt64/lib
+    MINIUPNPC_INCLUDE_PATH=/ucrt64/include
+    MINIUPNPC_LIB_PATH=/ucrt64/lib
+    QRENCODE_INCLUDE_PATH=/home/Administrator/libqrencode-4.1.1/build
+    QRENCODE_LIB_PATH=/home/Administrator/libqrencode-4.1.1/build
+    GMP_INCLUDE_PATH=/home/Administrator/gmp-static/include
+    GMP_LIB_PATH=/home/Administrator/gmp-static/lib
 }
 
 OBJECTS_DIR = build
@@ -400,7 +400,7 @@ OTHER_FILES += README.md \
 # platform specific defaults, if not overridden on command line
 isEmpty(BOOST_LIB_SUFFIX) {
     macx:BOOST_LIB_SUFFIX = -mt-s
-    windows:BOOST_LIB_SUFFIX = -mgw49-mt-s-1_58
+    windows:BOOST_LIB_SUFFIX =-mt
 }
 
 isEmpty(BOOST_THREAD_LIB_SUFFIX) {
@@ -464,7 +464,7 @@ macx:QMAKE_CXXFLAGS_THREAD += -pthread
 # Set libraries and includes at end, to use platform-defined defaults if not overridden
 INCLUDEPATH += $$OPT_INCLUDE_PATH $$BOOST_INCLUDE_PATH $$BDB_INCLUDE_PATH $$OPENSSL_INCLUDE_PATH $$QRENCODE_INCLUDE_PATH $$GMP_INCLUDE_PATH
 LIBS += $$join(OPT_LIB_PATH,,-L,) $$join(BOOST_LIB_PATH,,-L,) $$join(BDB_LIB_PATH,,-L,) $$join(OPENSSL_LIB_PATH,,-L,) $$join(QRENCODE_LIB_PATH,,-L,) $$join(GMP_LIB_PATH,,-L,)
-LIBS += -lssl -lgmp -lcrypto -ldb_cxx$$BDB_LIB_SUFFIX
+LIBS += -lssl -lgmp -lcrypto -lcrypt32 -lbcrypt -ldb_cxx$$BDB_LIB_SUFFIX
 LIBS += $$OPT_LIBS
 # -lgdi32 has to happen after -lcrypto (see  #681)
 windows:LIBS += -lws2_32 -lshlwapi -lmswsock -lole32 -loleaut32 -luuid -lgdi32
