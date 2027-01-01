@@ -17,8 +17,10 @@ inline uint256 Hash(const T1 pbegin, const T1 pend)
 {
     static const unsigned char pblank[1] = {};
     uint256 result;
-    CSHA256().Write(pbegin == pend ? pblank : (const unsigned char*)&pbegin[0], (pend - pbegin) * sizeof(pbegin[0]))
-             .DoubleFinalize((unsigned char*)&result);
+    CSHA256 ctx;
+    ctx.Write(pbegin == pend ? pblank : (const unsigned char*)&pbegin[0], (pend - pbegin) * sizeof(pbegin[0]));
+    ctx.Finalize((unsigned char*)&result);
+    ctx.Reset().Write((unsigned char*)&result, sizeof(result)).Finalize((unsigned char*)&result);
     return result;
 }
 
@@ -46,7 +48,8 @@ public:
     // invalidates the object
     uint256 GetHash() {
         uint256 result;
-        ctx.DoubleFinalize((unsigned char*)&result);
+        ctx.Finalize((unsigned char*)&result);
+        ctx.Reset().Write((unsigned char*)&result, sizeof(result)).Finalize((unsigned char*)&result);
         return result;
     }
 
@@ -64,9 +67,11 @@ inline uint256 Hash(const T1 p1begin, const T1 p1end,
 {
     static const unsigned char pblank[1] = {};
     uint256 result;
-    CSHA256().Write(p1begin == p1end ? pblank : (const unsigned char*)&p1begin[0], (p1end - p1begin) * sizeof(p1begin[0]))
-             .Write(p2begin == p2end ? pblank : (const unsigned char*)&p2begin[0], (p2end - p2begin) * sizeof(p2begin[0]))
-             .DoubleFinalize((unsigned char*)&result);
+    CSHA256 ctx;
+    ctx.Write(p1begin == p1end ? pblank : (const unsigned char*)&p1begin[0], (p1end - p1begin) * sizeof(p1begin[0]));
+    ctx.Write(p2begin == p2end ? pblank : (const unsigned char*)&p2begin[0], (p2end - p2begin) * sizeof(p2begin[0]));
+    ctx.Finalize((unsigned char*)&result);
+    ctx.Reset().Write((unsigned char*)&result, sizeof(result)).Finalize((unsigned char*)&result);
     return result;
 }
 
@@ -77,10 +82,12 @@ inline uint256 Hash(const T1 p1begin, const T1 p1end,
 {
     static const unsigned char pblank[1] = {};
     uint256 result;
-    CSHA256().Write(p1begin == p1end ? pblank : (const unsigned char*)&p1begin[0], (p1end - p1begin) * sizeof(p1begin[0]))
-             .Write(p2begin == p2end ? pblank : (const unsigned char*)&p2begin[0], (p2end - p2begin) * sizeof(p2begin[0]))
-             .Write(p3begin == p3end ? pblank : (const unsigned char*)&p3begin[0], (p3end - p3begin) * sizeof(p3begin[0]))
-             .DoubleFinalize((unsigned char*)&result);
+    CSHA256 ctx;
+    ctx.Write(p1begin == p1end ? pblank : (const unsigned char*)&p1begin[0], (p1end - p1begin) * sizeof(p1begin[0]));
+    ctx.Write(p2begin == p2end ? pblank : (const unsigned char*)&p2begin[0], (p2end - p2begin) * sizeof(p2begin[0]));
+    ctx.Write(p3begin == p3end ? pblank : (const unsigned char*)&p3begin[0], (p3end - p3begin) * sizeof(p3begin[0]));
+    ctx.Finalize((unsigned char*)&result);
+    ctx.Reset().Write((unsigned char*)&result, sizeof(result)).Finalize((unsigned char*)&result);
     return result;
 }
 
