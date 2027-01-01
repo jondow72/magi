@@ -37,11 +37,12 @@ TESTDEFS += -DTEST_DATA_DIR=$(abspath test/data)
 
 #BOOST_LIB_SUFFIX = -mt-s
 
-BOOST_SYSTEM_LIB ?= boost_system
+BOOST_SYSTEM_LIB ?=
 BOOST_SYSTEM_LINK =
 ifneq ($(strip $(BOOST_SYSTEM_LIB)),)
-BOOST_SYSTEM_LINK = -l $(BOOST_SYSTEM_LIB)$(BOOST_LIB_SUFFIX)
+BOOST_SYSTEM_LINK = -l$(BOOST_SYSTEM_LIB)$(BOOST_LIB_SUFFIX)
 endif
+
 
 # for boost 1.37, add -mt to the boost libraries
 LIBS += \
