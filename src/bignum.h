@@ -1,15 +1,17 @@
 // Copyright (c) 2009-2010 Satoshi Nakamoto
 // Copyright (c) 2009-2012 The Bitcoin developers
-// Copyright (c) 2011-2025 The Peercoin developers
-// Copyright (c) 2018-2018 The Emercoin developers
 // Distributed under the MIT/X11 software license, see the accompanying
-// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+// file COPYING or http://opensource.org.
 #ifndef BITCOIN_BIGNUM_H
 #define BITCOIN_BIGNUM_H
 
+#include <algorithm>
+#include <cstring>
+#include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
-#include <openssl/bn.h>
+#include <gmp.h>
 
 #include "util.h" // for uint64
 
@@ -20,313 +22,223 @@ public:
     explicit bignum_error(const std::string& str) : std::runtime_error(str) {}
 };
 
-
-/** RAII encapsulated BN_CTX (OpenSSL bignum context) */
-class CAutoBN_CTX
-{
-protected:
-    BN_CTX* pctx;
-    BN_CTX* operator=(BN_CTX* pnew) { return pctx = pnew; }
-
-public:
-    CAutoBN_CTX()
-    {
-        pctx = BN_CTX_new();
-        if (pctx == NULL)
-            throw bignum_error("CAutoBN_CTX : BN_CTX_new() returned NULL");
-    }
-
-    ~CAutoBN_CTX()
-    {
-        if (pctx != NULL)
-            BN_CTX_free(pctx);
-    }
-
-    operator BN_CTX*() { return pctx; }
-    BN_CTX& operator*() { return *pctx; }
-    BN_CTX** operator&() { return &pctx; }
-    bool operator!() { return (pctx == NULL); }
-};
-
-
-/** C++ wrapper for BIGNUM (OpenSSL bignum) */
+/** C++ wrapper for GMP mpz_t (replaces OpenSSL BIGNUM) */
 class CBigNum
 {
 private:
-    BIGNUM *self;
-
-    void init()
-    {
-        if (self) BN_clear_free(self);
-        self = BN_new();
-        if (!self)
-            throw bignum_error("CBigNum::init() : BN_new() returned NULL");
-    }
+    mpz_t self;
 
 public:
-    BIGNUM* get() { return self; }
-    const BIGNUM* cget() const { return self; }
-
-    CBigNum() : self(NULL)
+    CBigNum()
     {
-        init();
+        mpz_init(self);
     }
 
-    CBigNum(const CBigNum& b) : self(NULL)
+    CBigNum(const CBigNum& b)
     {
-        init();
-        if (!BN_copy(self, b.cget()))
-        {
-            BN_clear_free(self);
-            throw bignum_error("CBigNum::CBigNum(const CBigNum&) : BN_copy failed");
-        }
+        mpz_init_set(self, b.self);
     }
 
     CBigNum& operator=(const CBigNum& b)
     {
-        if (!BN_copy(self, b.cget()))
-            throw bignum_error("CBigNum::operator= : BN_copy failed");
+        if (this != &b)
+            mpz_set(self, b.self);
         return (*this);
     }
 
     ~CBigNum()
     {
-        if (self) BN_clear_free(self);
+        mpz_clear(self);
     }
 
-    //CBigNum(char n) is not portable.  Use 'signed char' or 'unsigned char'.
-    CBigNum(signed char n) : self(NULL)      { init(); if (n >= 0) setulong(n); else setint64(n); }
-    CBigNum(short n) : self(NULL)            { init(); if (n >= 0) setulong(n); else setint64(n); }
-    CBigNum(int n) : self(NULL)              { init(); if (n >= 0) setulong(n); else setint64(n); }
-    CBigNum(long n) : self(NULL)             { init(); if (n >= 0) setulong(n); else setint64(n); }
-    CBigNum(int64 n) : self(NULL)            { init(); setint64(n); }
-    CBigNum(unsigned char n) : self(NULL)    { init(); setulong(n); }
-    CBigNum(unsigned short n) : self(NULL)   { init(); setulong(n); }
-    CBigNum(unsigned int n) : self(NULL)     { init(); setulong(n); }
-    CBigNum(unsigned long n) : self(NULL)    { init(); setulong(n); }
-    CBigNum(uint64 n) : self(NULL)           { init(); setuint64(n); }
-    explicit CBigNum(uint256 n) : self(NULL) { init(); setuint256(n); }
+    CBigNum(signed char n)      { mpz_init(self); if (n >= 0) setulong(n); else setint64(n); }
+    CBigNum(short n)            { mpz_init(self); if (n >= 0) setulong(n); else setint64(n); }
+    CBigNum(int n)              { mpz_init(self); if (n >= 0) setulong(n); else setint64(n); }
+    CBigNum(long n)             { mpz_init(self); if (n >= 0) setulong(n); else setint64(n); }
+    CBigNum(int64 n)            { mpz_init(self); setint64(n); }
+    CBigNum(unsigned char n)    { mpz_init(self); setulong(n); }
+    CBigNum(unsigned short n)   { mpz_init(self); setulong(n); }
+    CBigNum(unsigned int n)     { mpz_init(self); setulong(n); }
+    CBigNum(unsigned long n)    { mpz_init(self); setulong(n); }
+    CBigNum(uint64 n)           { mpz_init(self); setuint64(n); }
+    explicit CBigNum(uint256 n) { mpz_init(self); setuint256(n); }
 
-    explicit CBigNum(const std::vector<unsigned char>& vch) : self(NULL)
+    explicit CBigNum(const std::vector<unsigned char>& vch)
     {
-        init();
+        mpz_init(self);
         setvch(vch);
     }
 
     void setulong(unsigned long n)
     {
-        if (!BN_set_word(self, n))
-            throw bignum_error("CBigNum conversion from unsigned long : BN_set_word failed");
+        mpz_set_ui(self, n);
     }
 
     unsigned long getulong() const
     {
-        return BN_get_word(self);
+        return mpz_get_ui(self);
     }
 
     unsigned int getuint() const
     {
-        return BN_get_word(self);
+        return static_cast<unsigned int>(mpz_get_ui(self));
     }
 
     int getint() const
     {
-        unsigned long n = BN_get_word(self);
-        if (!BN_is_negative(self))
-            return (n > (unsigned long)std::numeric_limits<int>::max() ? std::numeric_limits<int>::max() : n);
+        unsigned long n = mpz_get_ui(self);
+        if (mpz_sgn(self) >= 0)
+            return (n > (unsigned long)std::numeric_limits<int>::max() ? std::numeric_limits<int>::max() : (int)n);
         else
             return (n > (unsigned long)std::numeric_limits<int>::max() ? std::numeric_limits<int>::min() : -(int)n);
     }
 
     void setint64(int64 sn)
     {
-        unsigned char pch[sizeof(sn) + 6];
-        unsigned char* p = pch + 4;
-        bool fNegative;
-        uint64 n;
-
-        if (sn < (int64)0)
-        {
-            // Since the minimum signed integer cannot be represented as positive so long as its type is signed, and it's not well-defined what happens if you make it unsigned before negating it, we instead increment the negative integer by 1, convert it, then increment the (now positive) unsigned integer by 1 to compensate
-            n = -(sn + 1);
+        if (sn < 0) {
+            uint64 n = -(sn + 1);
             ++n;
-            fNegative = true;
+            setuint64(n);
+            mpz_neg(self, self);
         } else {
-            n = sn;
-            fNegative = false;
+            setuint64((uint64)sn);
         }
-
-        bool fLeadingZeroes = true;
-        for (int i = 0; i < 8; i++)
-        {
-            unsigned char c = (n >> 56) & 0xff;
-            n <<= 8;
-            if (fLeadingZeroes)
-            {
-                if (c == 0)
-                    continue;
-                if (c & 0x80)
-                    *p++ = (fNegative ? 0x80 : 0);
-                else if (fNegative)
-                    c |= 0x80;
-                fLeadingZeroes = false;
-            }
-            *p++ = c;
-        }
-        unsigned int nSize = p - (pch + 4);
-        pch[0] = (nSize >> 24) & 0xff;
-        pch[1] = (nSize >> 16) & 0xff;
-        pch[2] = (nSize >> 8) & 0xff;
-        pch[3] = (nSize) & 0xff;
-        BN_mpi2bn(pch, p - pch, self);
     }
 
     void setuint64(uint64 n)
     {
-        unsigned char pch[sizeof(n) + 6];
-        unsigned char* p = pch + 4;
-        bool fLeadingZeroes = true;
-        for (int i = 0; i < 8; i++)
-        {
-            unsigned char c = (n >> 56) & 0xff;
-            n <<= 8;
-            if (fLeadingZeroes)
-            {
-                if (c == 0)
-                    continue;
-                if (c & 0x80)
-                    *p++ = 0;
-                fLeadingZeroes = false;
-            }
-            *p++ = c;
+        unsigned char buf[8];
+        for (int i = 7; i >= 0; --i) {
+            buf[i] = n & 0xff;
+            n >>= 8;
         }
-        unsigned int nSize = p - (pch + 4);
-        pch[0] = (nSize >> 24) & 0xff;
-        pch[1] = (nSize >> 16) & 0xff;
-        pch[2] = (nSize >> 8) & 0xff;
-        pch[3] = (nSize) & 0xff;
-        BN_mpi2bn(pch, p - pch, self);
+        mpz_import(self, 8, 1, 1, 1, 0, buf);
     }
 
-    uint64 getuint64()
+    uint64 getuint64() const
     {
-        unsigned int nSize = BN_bn2mpi(self, NULL);
-        if (nSize < 4)
+        if (mpz_sgn(self) == 0)
             return 0;
-        std::vector<unsigned char> vch(nSize);
-        BN_bn2mpi(self, &vch[0]);
-        if (vch.size() > 4)
-            vch[4] &= 0x7f;
+        unsigned char buf[8] = {0};
+        size_t count = (mpz_sizeinbase(self, 2) + 7) / 8;
+        if (count > 8) {
+            mpz_t tmp;
+            mpz_init(tmp);
+            mpz_tdiv_r_2exp(tmp, self, 64);
+            mpz_export(buf + (8 - ((mpz_sizeinbase(tmp, 2) + 7) / 8)), NULL, 1, 1, 1, 0, tmp);
+            mpz_clear(tmp);
+        } else {
+            mpz_export(buf + (8 - count), NULL, 1, 1, 1, 0, self);
+        }
         uint64 n = 0;
-        for (unsigned int i = 0, j = vch.size()-1; i < sizeof(n) && j >= 4; i++, j--)
-            ((unsigned char*)&n)[i] = vch[j];
+        for (int i = 0; i < 8; ++i)
+            n = (n << 8) | buf[i];
         return n;
     }
 
     void setuint256(uint256 n)
     {
-        unsigned char pch[sizeof(n) + 6];
-        unsigned char* p = pch + 4;
-        bool fLeadingZeroes = true;
-        unsigned char* pbegin = (unsigned char*)&n;
-        unsigned char* psrc = pbegin + sizeof(n);
-        while (psrc != pbegin)
-        {
-            unsigned char c = *(--psrc);
-            if (fLeadingZeroes)
-            {
-                if (c == 0)
-                    continue;
-                if (c & 0x80)
-                    *p++ = 0;
-                fLeadingZeroes = false;
-            }
-            *p++ = c;
-        }
-        unsigned int nSize = p - (pch + 4);
-        pch[0] = (nSize >> 24) & 0xff;
-        pch[1] = (nSize >> 16) & 0xff;
-        pch[2] = (nSize >> 8) & 0xff;
-        pch[3] = (nSize >> 0) & 0xff;
-        BN_mpi2bn(pch, p - pch, self);
+        // uint256 is stored little-endian in memory; import with order = -1
+        mpz_import(self, sizeof(n), -1, 1, 0, 0, &n);
     }
 
     uint256 getuint256() const
     {
-        unsigned int nSize = BN_bn2mpi(self, NULL);
-        if (nSize < 4)
-            return uint256();
-        std::vector<unsigned char> vch(nSize);
-        BN_bn2mpi(self, &vch[0]);
-        if (vch.size() > 4)
-            vch[4] &= 0x7f;
-        uint256 n = uint256();
-        for (unsigned int i = 0, j = vch.size()-1; i < sizeof(n) && j >= 4; i++, j--)
-            ((unsigned char*)&n)[i] = vch[j];
+        uint256 n = 0;
+        if (mpz_sgn(self) == 0)
+            return n;
+        size_t count = (mpz_sizeinbase(self, 2) + 7) / 8;
+        if (count > sizeof(n)) {
+            mpz_t tmp;
+            mpz_init(tmp);
+            mpz_tdiv_r_2exp(tmp, self, 256);
+            mpz_export(&n, NULL, -1, 1, 0, 0, tmp);
+            mpz_clear(tmp);
+        } else {
+            mpz_export(&n, NULL, -1, 1, 0, 0, self);
+        }
         return n;
     }
 
+    // Bitcoin CScript signed little-endian byte vector format
     void setvch(const std::vector<unsigned char>& vch)
     {
-        std::vector<unsigned char> vch2(vch.size() + 4);
-        unsigned int nSize = vch.size();
-        // BIGNUM's byte stream format expects 4 bytes of
-        // big endian size data info at the front
-        vch2[0] = (nSize >> 24) & 0xff;
-        vch2[1] = (nSize >> 16) & 0xff;
-        vch2[2] = (nSize >> 8) & 0xff;
-        vch2[3] = (nSize >> 0) & 0xff;
-        // swap data to big endian
-        reverse_copy(vch.begin(), vch.end(), vch2.begin() + 4);
-        BN_mpi2bn(&vch2[0], vch2.size(), self);
+        if (vch.empty()) {
+            mpz_set_ui(self, 0);
+            return;
+        }
+        std::vector<unsigned char> tmp(vch);
+        bool fNegative = (tmp.back() & 0x80) != 0;
+        tmp.back() &= 0x7f;
+        mpz_import(self, tmp.size(), -1, 1, 0, 0, tmp.data());
+        if (fNegative && mpz_sgn(self) != 0)
+            mpz_neg(self, self);
     }
 
     std::vector<unsigned char> getvch() const
     {
-        unsigned int nSize = BN_bn2mpi(self, NULL);
-        if (nSize <= 4)
+        if (mpz_sgn(self) == 0)
             return std::vector<unsigned char>();
-        std::vector<unsigned char> vch(nSize);
-        BN_bn2mpi(self, &vch[0]);
-        vch.erase(vch.begin(), vch.begin() + 4);
-        reverse(vch.begin(), vch.end());
+
+        size_t count = (mpz_sizeinbase(self, 2) + 7) / 8;
+        std::vector<unsigned char> vch(count);
+        mpz_export(vch.data(), NULL, -1, 1, 0, 0, self);
+
+        bool fNegative = mpz_sgn(self) < 0;
+        if (vch.back() & 0x80) {
+            vch.push_back(fNegative ? 0x80 : 0x00);
+        } else if (fNegative) {
+            vch.back() |= 0x80;
+        }
         return vch;
     }
 
     CBigNum& SetCompact(unsigned int nCompact)
     {
         unsigned int nSize = nCompact >> 24;
-        std::vector<unsigned char> vch(4 + nSize);
-        vch[3] = nSize;
-        if (nSize >= 1) vch[4] = (nCompact >> 16) & 0xff;
-        if (nSize >= 2) vch[5] = (nCompact >> 8) & 0xff;
-        if (nSize >= 3) vch[6] = (nCompact >> 0) & 0xff;
-        BN_mpi2bn(&vch[0], vch.size(), self);
+        uint64 nWord = nCompact & 0x007fffff;
+        if (nSize <= 3) {
+            nWord >>= 8 * (3 - nSize);
+            mpz_set_ui(self, nWord);
+        } else {
+            mpz_set_ui(self, nWord);
+            mpz_mul_2exp(self, self, 8 * (nSize - 3));
+        }
+        if (nWord != 0 && (nCompact & 0x00800000) != 0)
+            mpz_neg(self, self);
         return *this;
     }
 
     unsigned int GetCompact() const
     {
-        unsigned int nSize = BN_bn2mpi(self, NULL);
-        std::vector<unsigned char> vch(nSize);
-        nSize -= 4;
-        BN_bn2mpi(self, &vch[0]);
-        unsigned int nCompact = nSize << 24;
-        if (nSize >= 1) nCompact |= (vch[4] << 16);
-        if (nSize >= 2) nCompact |= (vch[5] << 8);
-        if (nSize >= 3) nCompact |= (vch[6] << 0);
-        return nCompact;
+        unsigned int nSize = (mpz_sizeinbase(self, 2) + 7) / 8;
+        if (mpz_sgn(self) == 0)
+            nSize = 0;
+
+        uint64 nCompact = 0;
+        if (nSize <= 3) {
+            nCompact = getuint64() << 8 * (3 - nSize);
+        } else {
+            CBigNum bn = *this >> 8 * (nSize - 3);
+            nCompact = bn.getuint64();
+        }
+        // The 0x00800000 bit denotes the sign
+        if (nCompact & 0x00800000) {
+            nCompact >>= 8;
+            nSize++;
+        }
+        nCompact |= (nSize << 24);
+        nCompact |= (mpz_sgn(self) < 0 ? 0x00800000 : 0);
+        return static_cast<unsigned int>(nCompact);
     }
 
     void SetHex(const std::string& str)
     {
-        // skip 0x
         const char* psz = str.c_str();
         while (isspace(*psz))
             psz++;
         bool fNegative = false;
-        if (*psz == '-')
-        {
+        if (*psz == '-') {
             fNegative = true;
             psz++;
         }
@@ -335,42 +247,27 @@ public:
         while (isspace(*psz))
             psz++;
 
-        // hex string to bignum
-        static const signed char phexdigit[256] = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,1,2,3,4,5,6,7,8,9,0,0,0,0,0,0, 0,0xa,0xb,0xc,0xd,0xe,0xf,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0xa,0xb,0xc,0xd,0xe,0xf,0,0,0,0,0,0,0,0,0 };
-        *this = 0;
-        while (isxdigit(*psz))
-        {
-            *this <<= 4;
-            int n = phexdigit[(unsigned char)*psz++];
-            *this += n;
+        mpz_set_ui(self, 0);
+        while (isxdigit(*psz)) {
+            mpz_mul_2exp(self, self, 4);
+            char c = *psz++;
+            unsigned int val = (c >= '0' && c <= '9') ? (c - '0') :
+                               (c >= 'a' && c <= 'f') ? (c - 'a' + 10) : (c - 'A' + 10);
+            mpz_add_ui(self, self, val);
         }
-        if (fNegative)
-            *this = 0 - *this;
+        if (fNegative && mpz_sgn(self) != 0)
+            mpz_neg(self, self);
     }
 
-    std::string ToString(int nBase=10) const
+    std::string ToString(int nBase = 10) const
     {
-        CAutoBN_CTX pctx;
-        CBigNum bnBase = nBase;
-        CBigNum bn0 = 0;
-        std::string str;
-        CBigNum bn = *this;
-        BN_set_negative(bn.get(), false);
-        CBigNum dv;
-        CBigNum rem;
-        if (BN_cmp(bn.get(), bn0.cget()) == 0)
+        if (mpz_sgn(self) == 0)
             return "0";
-        while (BN_cmp(bn.get(), bn0.cget()) > 0)
-        {
-            if (!BN_div(dv.get(), rem.get(), bn.cget(), bnBase.cget(), pctx))
-                throw bignum_error("CBigNum::ToString() : BN_div failed");
-            bn = dv;
-            unsigned int c = rem.getulong();
-            str += "0123456789abcdef"[c];
-        }
-        if (BN_is_negative(self))
-            str += "-";
-        reverse(str.begin(), str.end());
+        char* buf = mpz_get_str(NULL, nBase, self);
+        std::string str(buf);
+        void (*freefunc)(void *, size_t);
+        mp_get_memory_functions(NULL, NULL, &freefunc);
+        freefunc(buf, std::strlen(buf) + 1);
         return str;
     }
 
@@ -379,100 +276,84 @@ public:
         return ToString(16);
     }
 
-    unsigned int GetSerializeSize(int nType=0, int nVersion=PROTOCOL_VERSION) const
+    unsigned int GetSerializeSize(int nType = 0, int nVersion = PROTOCOL_VERSION) const
     {
         return ::GetSerializeSize(getvch(), nType, nVersion);
     }
 
     template<typename Stream>
-    void Serialize(Stream& s, int nType=0, int nVersion=PROTOCOL_VERSION) const
+    void Serialize(Stream& s, int nType = 0, int nVersion = PROTOCOL_VERSION) const
     {
         ::Serialize(s, getvch(), nType, nVersion);
     }
 
     template<typename Stream>
-    void Unserialize(Stream& s, int nType=0, int nVersion=PROTOCOL_VERSION)
+    void Unserialize(Stream& s, int nType = 0, int nVersion = PROTOCOL_VERSION)
     {
         std::vector<unsigned char> vch;
         ::Unserialize(s, vch, nType, nVersion);
         setvch(vch);
     }
 
-
     bool operator!() const
     {
-        return BN_is_zero(self);
+        return mpz_sgn(self) == 0;
     }
 
     CBigNum& operator+=(const CBigNum& b)
     {
-        if (!BN_add(self, self, b.cget()))
-            throw bignum_error("CBigNum::operator+= : BN_add failed");
+        mpz_add(self, self, b.self);
         return *this;
     }
 
     CBigNum& operator-=(const CBigNum& b)
     {
-        *this = *this - b;
+        mpz_sub(self, self, b.self);
         return *this;
     }
 
     CBigNum& operator*=(const CBigNum& b)
     {
-        CAutoBN_CTX pctx;
-        if (!BN_mul(self, self, b.cget(), pctx))
-            throw bignum_error("CBigNum::operator*= : BN_mul failed");
+        mpz_mul(self, self, b.self);
         return *this;
     }
 
     CBigNum& operator/=(const CBigNum& b)
     {
-        *this = *this / b;
+        if (mpz_sgn(b.self) == 0)
+            throw bignum_error("CBigNum::operator/= : division by zero");
+        mpz_tdiv_q(self, self, b.self);
         return *this;
     }
 
     CBigNum& operator%=(const CBigNum& b)
     {
-        *this = *this % b;
+        if (mpz_sgn(b.self) == 0)
+            throw bignum_error("CBigNum::operator%= : division by zero");
+        mpz_tdiv_r(self, self, b.self);
         return *this;
     }
 
     CBigNum& operator<<=(unsigned int shift)
     {
-        if (!BN_lshift(self, self, shift))
-            throw bignum_error("CBigNum:operator<<= : BN_lshift failed");
+        mpz_mul_2exp(self, self, shift);
         return *this;
     }
 
     CBigNum& operator>>=(unsigned int shift)
     {
-        // Note: BN_rshift segfaults on 64-bit if 2^shift is greater than the number
-        //   if built on ubuntu 9.04 or 9.10, probably depends on version of OpenSSL
-        CBigNum a = 1;
-        a <<= shift;
-        if (BN_cmp(a.cget(), self) > 0)
-        {
-            *this = 0;
-            return *this;
-        }
-
-        if (!BN_rshift(self, self, shift))
-            throw bignum_error("CBigNum:operator>>= : BN_rshift failed");
+        mpz_fdiv_q_2exp(self, self, shift);
         return *this;
     }
 
-
     CBigNum& operator++()
     {
-        // prefix operator
-        if (!BN_add(self, self, BN_value_one()))
-            throw bignum_error("CBigNum::operator++ : BN_add failed");
+        mpz_add_ui(self, self, 1);
         return *this;
     }
 
     const CBigNum operator++(int)
     {
-        // postfix operator
         const CBigNum ret = *this;
         ++(*this);
         return ret;
@@ -480,100 +361,88 @@ public:
 
     CBigNum& operator--()
     {
-        // prefix operator
-        CBigNum r;
-        if (!BN_sub(r.get(), self, BN_value_one()))
-            throw bignum_error("CBigNum::operator-- : BN_sub failed");
-        *this = r;
+        mpz_sub_ui(self, self, 1);
         return *this;
     }
 
     const CBigNum operator--(int)
     {
-        // postfix operator
         const CBigNum ret = *this;
         --(*this);
         return ret;
     }
 
-
-    friend inline const CBigNum operator-(const CBigNum& a, const CBigNum& b);
-    friend inline const CBigNum operator/(const CBigNum& a, const CBigNum& b);
-    friend inline const CBigNum operator%(const CBigNum& a, const CBigNum& b);
+friend inline const CBigNum operator+(const CBigNum& a, const CBigNum& b);
+friend inline const CBigNum operator-(const CBigNum& a, const CBigNum& b);
+friend inline const CBigNum operator-(const CBigNum& a);
+friend inline const CBigNum operator*(const CBigNum& a, const CBigNum& b);
+friend inline const CBigNum operator/(const CBigNum& a, const CBigNum& b);
+friend inline const CBigNum operator%(const CBigNum& a, const CBigNum& b);
+friend inline const CBigNum operator<<(const CBigNum& a, unsigned int shift);
+friend inline const CBigNum operator>>(const CBigNum& a, unsigned int shift);
+friend inline bool operator==(const CBigNum& a, const CBigNum& b);
+friend inline bool operator!=(const CBigNum& a, const CBigNum& b);
+friend inline bool operator<=(const CBigNum& a, const CBigNum& b);
+friend inline bool operator>=(const CBigNum& a, const CBigNum& b);
+friend inline bool operator<(const CBigNum& a, const CBigNum& b);
+friend inline bool operator>(const CBigNum& a, const CBigNum& b);
 };
-
-
-
 inline const CBigNum operator+(const CBigNum& a, const CBigNum& b)
 {
-    CBigNum r;
-    if (!BN_add(r.get(), a.cget(), b.cget()))
-        throw bignum_error("CBigNum::operator+ : BN_add failed");
-    return r;
+CBigNum r;
+mpz_add(r.self, a.self, b.self);
+return r;
 }
-
 inline const CBigNum operator-(const CBigNum& a, const CBigNum& b)
 {
-    CBigNum r;
-    if (!BN_sub(r.get(), a.cget(), b.cget()))
-        throw bignum_error("CBigNum::operator- : BN_sub failed");
-    return r;
+CBigNum r;
+mpz_sub(r.self, a.self, b.self);
+return r;
 }
-
 inline const CBigNum operator-(const CBigNum& a)
 {
-    CBigNum r(a);
-    BN_set_negative(r.get(), !BN_is_negative(r.cget()));
-    return r;
+CBigNum r(a);
+mpz_neg(r.self, r.self);
+return r;
 }
-
 inline const CBigNum operator*(const CBigNum& a, const CBigNum& b)
 {
-    CAutoBN_CTX pctx;
-    CBigNum r;
-    if (!BN_mul(r.get(), a.cget(), b.cget(), pctx))
-        throw bignum_error("CBigNum::operator* : BN_mul failed");
-    return r;
+CBigNum r;
+mpz_mul(r.self, a.self, b.self);
+return r;
 }
-
 inline const CBigNum operator/(const CBigNum& a, const CBigNum& b)
 {
-    CAutoBN_CTX pctx;
-    CBigNum r;
-    if (!BN_div(r.get(), NULL, a.cget(), b.cget(), pctx))
-        throw bignum_error("CBigNum::operator/ : BN_div failed");
-    return r;
+if (mpz_sgn(b.self) == 0)
+throw bignum_error("CBigNum::operator/ : division by zero");
+CBigNum r;
+mpz_tdiv_q(r.self, a.self, b.self);
+return r;
 }
-
 inline const CBigNum operator%(const CBigNum& a, const CBigNum& b)
 {
-    CAutoBN_CTX pctx;
-    CBigNum r;
-    if (!BN_mod(r.get(), a.cget(), b.cget(), pctx))
-        throw bignum_error("CBigNum::operator% : BN_div failed");
-    return r;
+if (mpz_sgn(b.self) == 0)
+throw bignum_error("CBigNum::operator% : division by zero");
+CBigNum r;
+mpz_tdiv_r(r.self, a.self, b.self);
+return r;
 }
-
 inline const CBigNum operator<<(const CBigNum& a, unsigned int shift)
 {
-    CBigNum r;
-    if (!BN_lshift(r.get(), a.cget(), shift))
-        throw bignum_error("CBigNum:operator<< : BN_lshift failed");
-    return r;
+CBigNum r;
+mpz_mul_2exp(r.self, a.self, shift);
+return r;
 }
-
 inline const CBigNum operator>>(const CBigNum& a, unsigned int shift)
 {
-    CBigNum r = a;
-    r >>= shift;
-    return r;
+CBigNum r;
+mpz_fdiv_q_2exp(r.self, a.self, shift);
+return r;
 }
-
-inline bool operator==(const CBigNum& a, const CBigNum& b) { return (BN_cmp(a.cget(), b.cget()) == 0); }
-inline bool operator!=(const CBigNum& a, const CBigNum& b) { return (BN_cmp(a.cget(), b.cget()) != 0); }
-inline bool operator<=(const CBigNum& a, const CBigNum& b) { return (BN_cmp(a.cget(), b.cget()) <= 0); }
-inline bool operator>=(const CBigNum& a, const CBigNum& b) { return (BN_cmp(a.cget(), b.cget()) >= 0); }
-inline bool operator<(const CBigNum& a, const CBigNum& b)  { return (BN_cmp(a.cget(), b.cget()) < 0); }
-inline bool operator>(const CBigNum& a, const CBigNum& b)  { return (BN_cmp(a.cget(), b.cget()) > 0); }
-
+inline bool operator==(const CBigNum& a, const CBigNum& b) { return mpz_cmp(a.self, b.self) == 0; }
+inline bool operator!=(const CBigNum& a, const CBigNum& b) { return mpz_cmp(a.self, b.self) != 0; }
+inline bool operator<=(const CBigNum& a, const CBigNum& b) { return mpz_cmp(a.self, b.self) <= 0; }
+inline bool operator>=(const CBigNum& a, const CBigNum& b) { return mpz_cmp(a.self, b.self) >= 0; }
+inline bool operator<(const CBigNum& a, const CBigNum& b)  { return mpz_cmp(a.self, b.self) < 0; }
+inline bool operator>(const CBigNum& a, const CBigNum& b)  { return mpz_cmp(a.self, b.self) > 0; }
 #endif
