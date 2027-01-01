@@ -4,12 +4,35 @@
 
 #include <cstring>
 #include <vector>
+#include <sys/random.h>
 
 #include "key.h"
 #include "allocators.h"
 
 #include <secp256k1.h>
 #include <secp256k1_recovery.h>
+
+// Zero-OpenSSL secure memory wipe
+static inline void memory_cleanse(void *ptr, size_t len)
+{
+    if (ptr && len > 0) {
+        explicit_bzero(ptr, len);
+    }
+}
+
+// Zero-OpenSSL OS cryptographic random bytes
+static void GetStrongRandBytes(unsigned char *buf, size_t num)
+{
+    size_t offset = 0;
+    while (offset < num) {
+        ssize_t ret = getrandom(buf + offset, num - offset, 0);
+        if (ret < 0) {
+            if (errno == EINTR) continue;
+            throw key_error("GetStrongRandBytes(): getrandom() failed");
+        }
+        offset += static_cast<size_t>(ret);
+    }
+}
 
 static secp256k1_context* secp256k1_context_sign = nullptr;
 static secp256k1_context* secp256k1_context_verify = nullptr;
@@ -28,7 +51,7 @@ static secp256k1_context* GetSignContext()
     if (!secp256k1_context_sign) {
         secp256k1_context_sign = secp256k1_context_create(SECP256K1_CONTEXT_SIGN);
         unsigned char vchSeed[32];
-        RAND_bytes(vchSeed, sizeof(vchSeed));
+        GetStrongRandBytes(vchSeed, sizeof(vchSeed));
         (void)secp256k1_context_randomize(secp256k1_context_sign, vchSeed);
         memory_cleanse(vchSeed, sizeof(vchSeed));
     }
