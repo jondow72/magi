@@ -32,7 +32,7 @@ static int BytesToKeySHA512AES(const unsigned char* chSalt, const SecureString& 
         di.Reset().Write(buf, sizeof(buf)).Finalize(buf);
 
     std::memcpy(key, buf, WALLET_CRYPTO_KEY_SIZE);
-    std::memcpy(iv, buf + WALLET_CRYPTO_KEY_SIZE, WALLET_CRYPTO_IV_SIZE);
+    std::memcpy(iv, buf + WALLET_CRYPTO_KEY_SIZE, WALLET_CRYPTO_KEY_SIZE);
     explicit_bzero(buf, sizeof(buf));
     return WALLET_CRYPTO_KEY_SIZE;
 }
