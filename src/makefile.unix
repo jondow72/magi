@@ -119,12 +119,16 @@ xCXXFLAGS=-O2 -pthread -Wall -Wextra -Wformat -Wformat-security -Wno-unused-para
 # If we have an ARM device, we can't use SSE2 instructions, so don't try to use them.
 # xCPUARCH defaults to this machine. Pass xCPUARCH=armv7l or xCPUARCH=armv6l to
 # build for 32-bit ARM. aarch64 is detected and skips SSE2 on its own.
-xCPUARCH ?= $(shell uname -m)
-ifeq ($(xCPUARCH),armv7l)
-else ifeq ($(xCPUARCH),armv6l)
-else ifeq ($(xCPUARCH),aarch64)
+
+ARCH := $(shell uname -m)
+
+ifeq ($(ARCH),aarch64)
+    # Raspberry Pi 5 (ARMv8 Cortex-A76 hardware SHA-256)
+    xCXXFLAGS += -std=c++17 -mcpu=cortex-a76+crypto -DENABLE_ARM_SHANI
+    OBJS += obj/crypto/sha256_arm_shani.o
 else
-    xCXXFLAGS+=-msse2
+    # Intel/x86_64 test machine
+    xCXXFLAGS += -std=c++17 -msse2
 endif
 
 # LDFLAGS can be specified on the make command line, so we use xLDFLAGS that only
