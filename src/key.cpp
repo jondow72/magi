@@ -430,7 +430,7 @@ if (!fSet || vchPubKey.empty())
 throw key_error("CKey::GetPubKey() : public key not set");
 return CPubKey(vchPubKey);
 }
-bool CKey::Sign(uint256 hash, std::vector& vchSig)
+bool CKey::Sign(uint256 hash, std::vector<unsigned char>& vchSig)
 {
 if (!fSecretSet)
 return false;
@@ -445,7 +445,7 @@ secp256k1_ecdsa_signature_serialize_der(GetSignContext(), vchSig.data(), &nSize,
 vchSig.resize(nSize);
 return true;
 }
-bool CKey::SignCompact(uint256 hash, std::vector& vchSig)
+bool CKey::SignCompact(uint256 hash, std::vector<unsigned char>& vchSig)
 {
 if (!fSecretSet)
 return false;
@@ -458,7 +458,7 @@ secp256k1_ecdsa_recoverable_signature_serialize_compact(GetSignContext(), &vchSi
 vchSig[0] = nRecId + 27 + (fCompressedPubKey ? 4 : 0);
 return true;
 }
-bool CKey::SetCompactSignature(uint256 hash, const std::vector& vchSig)
+bool CKey::SetCompactSignature(uint256 hash, const std::vector<unsigned char>& vchSig)
 {
 if (vchSig.size() != 65)
 return false;
@@ -482,7 +482,7 @@ fCompressed ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
 fSet = true;
 return true;
 }
-bool CKey::Verify(uint256 hash, const std::vector& vchSig)
+bool CKey::Verify(uint256 hash, const std::vector<unsigned char>& vchSig)
 {
 if (vchSig.empty() || !fSet || vchPubKey.empty())
 return false;
@@ -495,7 +495,7 @@ return false;
 secp256k1_ecdsa_signature_normalize(GetVerifyContext(), &sig, &sig);
 return secp256k1_ecdsa_verify(GetVerifyContext(), &sig, (const unsigned char*)&hash, &pubkey) == 1;
 }
-bool CKey::VerifyCompact(uint256 hash, const std::vector& vchSig)
+bool CKey::VerifyCompact(uint256 hash, const std::vector<unsigned char>& vchSig)
 {
 CKey key;
 if (!key.SetCompactSignature(hash, vchSig))
