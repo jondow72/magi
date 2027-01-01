@@ -173,7 +173,6 @@ OBJS= \
     obj/whirlpool.o \
     obj/magimath.o \
     obj/crypto/sha256.o \
-    obj/crypto/sha256_arm_shani.o \
     obj/crypto/ripemd160.o \
     obj/crypto/sha512.o \
     obj/crypto/aes.o    
