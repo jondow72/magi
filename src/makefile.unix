@@ -37,11 +37,12 @@ TESTDEFS += -DTEST_DATA_DIR=$(abspath test/data)
 
 #BOOST_LIB_SUFFIX = -mt-s
 
-BOOST_SYSTEM_LIB ?= boost_system
+BOOST_SYSTEM_LIB ?=
 BOOST_SYSTEM_LINK =
 ifneq ($(strip $(BOOST_SYSTEM_LIB)),)
-BOOST_SYSTEM_LINK = -l $(BOOST_SYSTEM_LIB)$(BOOST_LIB_SUFFIX)
+BOOST_SYSTEM_LINK = -l$(BOOST_SYSTEM_LIB)$(BOOST_LIB_SUFFIX)
 endif
+
 
 # for boost 1.37, add -mt to the boost libraries
 LIBS += \
@@ -52,9 +53,9 @@ LIBS += \
    -l boost_thread$(BOOST_LIB_SUFFIX) \
    -l boost_chrono$(BOOST_LIB_SUFFIX) \
    -l db_cxx$(BDB_LIB_SUFFIX) \
-   -l ssl \
+    \
    -l gmp \
-   -l crypto
+   
 
 ifndef USE_UPNP
 	override USE_UPNP = -
@@ -113,18 +114,21 @@ DEBUGFLAGS=-g
 
 # CXXFLAGS can be specified on the make command line, so we use xCXXFLAGS that only
 # adds some defaults in front. Unfortunately, CXXFLAGS=... $(CXXFLAGS) does not work.
-xCXXFLAGS=-O2 -pthread -Wall -Wextra -Wformat -Wformat-security -Wno-unused-parameter \
+xCXXFLAGS=-O3 -DNDEBUG -pthread -Wall -Wextra -Wformat -Wformat-security -Wno-unused-parameter \
     $(DEBUGFLAGS) $(DEFS) $(HARDENING) $(CXXFLAGS)
 
 # If we have an ARM device, we can't use SSE2 instructions, so don't try to use them.
 # xCPUARCH defaults to this machine. Pass xCPUARCH=armv7l or xCPUARCH=armv6l to
 # build for 32-bit ARM. aarch64 is detected and skips SSE2 on its own.
-xCPUARCH ?= $(shell uname -m)
-ifeq ($(xCPUARCH),armv7l)
-else ifeq ($(xCPUARCH),armv6l)
-else ifeq ($(xCPUARCH),aarch64)
+
+ARCH := $(shell uname -m)
+
+ifeq ($(ARCH),aarch64)
+    # Raspberry Pi 5 (ARMv8 Cortex-A76 hardware SHA-256)
+    xCXXFLAGS += -std=c++17 -mcpu=cortex-a76+crypto -DENABLE_ARM_SHANI
 else
-    xCXXFLAGS+=-msse2
+    # Intel/x86_64 test machine
+    xCXXFLAGS += -std=c++17 -msse2
 endif
 
 # LDFLAGS can be specified on the make command line, so we use xLDFLAGS that only
@@ -167,8 +171,17 @@ OBJS= \
     obj/sha2big.o \
     obj/tiger.o \
     obj/whirlpool.o \
-    obj/magimath.o
-    
+    obj/magimath.o \
+    obj/crypto/sha1.o \
+    obj/crypto/sha256.o \
+    obj/crypto/ripemd160.o \
+    obj/crypto/sha512.o \
+    obj/crypto/aes.o
+
+ifeq ($(ARCH),aarch64)
+    OBJS += obj/crypto/sha256_arm_shani.o
+endif
+
 all: magid
 
 # LevelDB
@@ -179,6 +192,13 @@ OBJS += obj/txdb.o
 leveldb/libleveldb.a:
 	@echo "Building LevelDB ..."; cd leveldb; make libleveldb.a libmemenv.a; cd ..;
 obj/txdb.o: leveldb/libleveldb.a
+
+# libsecp256k1
+LIBS += $(CURDIR)/secp256k1/libsecp256k1.a
+DEFS += $(addprefix -I,$(CURDIR)/secp256k1/include)
+secp256k1/libsecp256k1.a:
+	@echo "Building libsecp256k1 ..."; cd secp256k1; $(CC) -O3 -fPIC -I. -Isrc -DENABLE_MODULE_RECOVERY=1 -DECMULT_WINDOW_SIZE=15 -DECMULT_GEN_PREC_BITS=4 -c src/secp256k1.c src/precomputed_ecmult.c src/precomputed_ecmult_gen.c; $(AR) rcs libsecp256k1.a secp256k1.o precomputed_ecmult.o precomputed_ecmult_gen.o; cd ..;
+obj/key.o: secp256k1/libsecp256k1.a
 
 test check: test_magi FORCE
 	./test_magi
@@ -193,6 +213,7 @@ clientversion.cpp: obj/build.h
 DEFS += -DHAVE_BUILD_INFO
 
 obj/%.o: %.cpp
+	@mkdir -p $(@D)
 	$(CXX) -c $(xCXXFLAGS) -MMD -MF $(@:%.o=%.d) -o $@ $<
 	@cp $(@:%.o=%.d) $(@:%.o=%.P); \
 	  sed -e 's/#.*//' -e 's/^[^:]*: *//' -e 's/ *\\$$//' \
@@ -237,7 +258,9 @@ test_magi: $(TESTOBJS) $(filter-out obj/init.o,$(OBJS:obj/%=obj/%))
 
 clean:
 	-rm -f magid test_magi
-	-rm -f obj/*.o
+	-rm -f obj/*.o obj/crypto/*.o
+	-rm -f obj/crypto/*.P
+	-rm -f secp256k1/*.o secp256k1/libsecp256k1.a
 	-rm -f obj-test/*.o
 	-rm -f obj/*.P
 	-rm -f obj-test/*.P

@@ -9,6 +9,7 @@ using namespace std;
 using namespace boost;
 
 #include "script.h"
+#include "crypto/sha1.h"
 #include "keystore.h"
 #include "bignum.h"
 #include "key.h"
@@ -252,7 +253,6 @@ const char* GetOpName(opcodetype opcode)
 
 bool EvalScript(vector<vector<unsigned char> >& stack, const CScript& script, const CTransaction& txTo, unsigned int nIn, int nHashType)
 {
-    CAutoBN_CTX pctx;
     CScript::const_iterator pc = script.begin();
     CScript::const_iterator pend = script.end();
     CScript::const_iterator pbegincodehash = script.begin();
@@ -809,18 +809,15 @@ bool EvalScript(vector<vector<unsigned char> >& stack, const CScript& script, co
                         break;
 
                     case OP_MUL:
-                        if (!BN_mul(bn.get(), bn1.cget(), bn2.cget(), pctx))
-                            return false;
+                        bn = bn1 * bn2;
                         break;
 
                     case OP_DIV:
-                        if (!BN_div(bn.get(), NULL, bn1.cget(), bn2.cget(), pctx))
-                            return false;
+                        bn = bn1 / bn2;
                         break;
 
                     case OP_MOD:
-                        if (!BN_mod(bn.get(), bn1.cget(), bn2.cget(), pctx))
-                            return false;
+                        bn = bn1 % bn2;
                         break;
 
                     case OP_LSHIFT:
@@ -894,11 +891,11 @@ bool EvalScript(vector<vector<unsigned char> >& stack, const CScript& script, co
                     valtype& vch = stacktop(-1);
                     valtype vchHash((opcode == OP_RIPEMD160 || opcode == OP_SHA1 || opcode == OP_HASH160) ? 20 : 32);
                     if (opcode == OP_RIPEMD160)
-                        RIPEMD160(&vch[0], vch.size(), &vchHash[0]);
+                        CRIPEMD160().Write(vch.data(), vch.size()).Finalize(vchHash.data());
                     else if (opcode == OP_SHA1)
-                        SHA1(&vch[0], vch.size(), &vchHash[0]);
+                        CSHA1().Write(vch.data(), vch.size()).Finalize(vchHash.data());
                     else if (opcode == OP_SHA256)
-                        SHA256(&vch[0], vch.size(), &vchHash[0]);
+                        CSHA256().Write(vch.data(), vch.size()).Finalize(vchHash.data());
                     else if (opcode == OP_HASH160)
                     {
                         uint160 hash160 = Hash160(vch);

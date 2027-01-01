@@ -8,7 +8,6 @@
 #include <deque>
 #include <boost/array.hpp>
 #include <boost/foreach.hpp>
-#include <openssl/rand.h>
 
 #ifndef WIN32
 #include <arpa/inet.h>
@@ -586,7 +585,7 @@ public:
                      void (*fn)(void*, CDataStream&), void* param1)
     {
         uint256 hashReply;
-        RAND_bytes((unsigned char*)&hashReply, sizeof(hashReply));
+        hashReply = GetRandHash();
 
         {
             LOCK(cs_mapRequests);
@@ -601,7 +600,7 @@ public:
                      void (*fn)(void*, CDataStream&), void* param1)
     {
         uint256 hashReply;
-        RAND_bytes((unsigned char*)&hashReply, sizeof(hashReply));
+        hashReply = GetRandHash();
 
         {
             LOCK(cs_mapRequests);
@@ -616,7 +615,7 @@ public:
                      void (*fn)(void*, CDataStream&), void* param1)
     {
         uint256 hashReply;
-        RAND_bytes((unsigned char*)&hashReply, sizeof(hashReply));
+        hashReply = GetRandHash();
 
         {
             LOCK(cs_mapRequests);

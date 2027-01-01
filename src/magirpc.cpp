@@ -22,7 +22,6 @@
 #include <boost/iostreams/stream.hpp>
 #include <boost/algorithm/string.hpp>
 #include <boost/lexical_cast.hpp>
-#include <boost/asio/ssl.hpp>
 #include <boost/filesystem/fstream.hpp>
 #include <boost/shared_ptr.hpp>
 #include <list>
@@ -582,34 +581,23 @@ bool ClientAllowed(const boost::asio::ip::address& address)
 }
 
 //
-// IOStream device that speaks SSL but can also speak non-SSL
+// IOStream device for plain TCP RPC sockets (zero OpenSSL)
 //
 template <typename Protocol>
 class SSLIOStreamDevice : public iostreams::device<iostreams::bidirectional> {
 public:
-    SSLIOStreamDevice(asio::ssl::stream<typename Protocol::socket> &streamIn, bool fUseSSLIn) : stream(streamIn)
+    SSLIOStreamDevice(typename Protocol::socket &streamIn, bool fUseSSLIn) : stream(streamIn)
     {
-        fUseSSL = fUseSSLIn;
-        fNeedHandshake = fUseSSLIn;
+        (void)fUseSSLIn;
     }
 
-    void handshake(ssl::stream_base::handshake_type role)
-    {
-        if (!fNeedHandshake) return;
-        fNeedHandshake = false;
-        stream.handshake(role);
-    }
     std::streamsize read(char* s, std::streamsize n)
     {
-        handshake(ssl::stream_base::server); // HTTPS servers read first
-        if (fUseSSL) return stream.read_some(asio::buffer(s, n));
-        return stream.next_layer().read_some(asio::buffer(s, n));
+        return stream.read_some(asio::buffer(s, n));
     }
     std::streamsize write(const char* s, std::streamsize n)
     {
-        handshake(ssl::stream_base::client); // HTTPS clients write first
-        if (fUseSSL) return asio::write(stream, asio::buffer(s, n));
-        return asio::write(stream.next_layer(), asio::buffer(s, n));
+        return asio::write(stream, asio::buffer(s, n));
     }
     bool connect(const std::string& server, const std::string& port)
     {
@@ -619,7 +607,7 @@ public:
         ip::tcp::resolver::results_type endpoints = resolver.resolve(server, port, error);
         if (error)
             return false;
-        asio::connect(stream.lowest_layer(), endpoints, error);
+        asio::connect(stream, endpoints, error);
         return !error;
 #else
         ip::tcp::resolver resolver(stream.get_io_service());
@@ -629,8 +617,8 @@ public:
         boost::system::error_code error = asio::error::host_not_found;
         while (error && endpoint_iterator != end)
         {
-            stream.lowest_layer().close();
-            stream.lowest_layer().connect(*endpoint_iterator++, error);
+            stream.close();
+            stream.connect(*endpoint_iterator++, error);
         }
         if (error)
             return false;
@@ -639,9 +627,7 @@ public:
     }
 
 private:
-    bool fNeedHandshake;
-    bool fUseSSL;
-    asio::ssl::stream<typename Protocol::socket>& stream;
+    typename Protocol::socket& stream;
 };
 
 class AcceptedConnection
@@ -660,9 +646,8 @@ class AcceptedConnectionImpl : public AcceptedConnection
 public:
     AcceptedConnectionImpl(
             asio_io& io_service,
-            ssl::context &context,
             bool fUseSSL) :
-        sslStream(io_service, context),
+        sslStream(io_service),
         _d(sslStream, fUseSSL),
         _stream(_d)
     {
@@ -684,7 +669,7 @@ public:
     }
 
     typename Protocol::endpoint peer;
-    asio::ssl::stream<typename Protocol::socket> sslStream;
+    typename Protocol::socket sslStream;
 
 private:
     SSLIOStreamDevice<Protocol> _d;
@@ -715,7 +700,6 @@ void ThreadRPCServer(void* parg)
 // Forward declaration required for RPCListen
 template <typename Protocol, typename SocketAcceptorService>
 static void RPCAcceptHandler(boost::shared_ptr< basic_socket_acceptor<Protocol, SocketAcceptorService> > acceptor,
-                             ssl::context& context,
                              bool fUseSSL,
                              AcceptedConnection* conn,
                              const boost::system::error_code& error);
@@ -725,7 +709,6 @@ static void RPCAcceptHandler(boost::shared_ptr< basic_socket_acceptor<Protocol, 
  */
 template <typename Protocol, typename SocketAcceptorService>
 static void RPCListen(boost::shared_ptr< basic_socket_acceptor<Protocol, SocketAcceptorService> > acceptor,
-                   ssl::context& context,
                    const bool fUseSSL)
 {
     // Accept connection
@@ -734,14 +717,13 @@ static void RPCListen(boost::shared_ptr< basic_socket_acceptor<Protocol, SocketA
 #else
     asio_io& io = acceptor->get_io_service();
 #endif
-    AcceptedConnectionImpl<Protocol>* conn = new AcceptedConnectionImpl<Protocol>(io, context, fUseSSL);
+    AcceptedConnectionImpl<Protocol>* conn = new AcceptedConnectionImpl<Protocol>(io, fUseSSL);
 
     acceptor->async_accept(
-            conn->sslStream.lowest_layer(),
+            conn->sslStream,
             conn->peer,
             boost::bind(&RPCAcceptHandler<Protocol, SocketAcceptorService>,
                 acceptor,
-                boost::ref(context),
                 fUseSSL,
                 conn,
                 boost::asio::placeholders::error));
@@ -752,7 +734,6 @@ static void RPCListen(boost::shared_ptr< basic_socket_acceptor<Protocol, SocketA
  */
 template <typename Protocol, typename SocketAcceptorService>
 static void RPCAcceptHandler(boost::shared_ptr< basic_socket_acceptor<Protocol, SocketAcceptorService> > acceptor,
-                             ssl::context& context,
                              const bool fUseSSL,
                              AcceptedConnection* conn,
                              const boost::system::error_code& error)
@@ -762,7 +743,7 @@ static void RPCAcceptHandler(boost::shared_ptr< basic_socket_acceptor<Protocol, 
     // Immediately start accepting new connections, except when we're cancelled or our socket is closed.
     if (error != asio::error::operation_aborted
      && acceptor->is_open())
-        RPCListen(acceptor, context, fUseSSL);
+        RPCListen(acceptor, fUseSSL);
 
     AcceptedConnectionImpl<ip::tcp>* tcp_conn = dynamic_cast< AcceptedConnectionImpl<ip::tcp>* >(conn);
 
@@ -801,7 +782,7 @@ void ThreadRPCServer2(void* parg)
     if (mapArgs["-rpcpassword"] == "")
     {
         unsigned char rand_pwd[32];
-        RAND_bytes(rand_pwd, 32);
+        GetStrongRandBytes(rand_pwd, 32);
         string strWhatAmI = "To use magid";
         if (mapArgs.count("-server"))
             strWhatAmI = strprintf(_("To use the %s option"), "\"-server\"");
@@ -822,32 +803,11 @@ void ThreadRPCServer2(void* parg)
         return;
     }
 
-    const bool fUseSSL = GetBoolArg("-rpcssl");
+    const bool fUseSSL = false;
+    if (GetBoolArg("-rpcssl"))
+        printf("ThreadRPCServer WARNING: -rpcssl is disabled in this OpenSSL-free build\n");
 
     asio_io io_service;
-
-    ssl::context context(ssl::context::sslv23);
-    if (fUseSSL)
-    {
-        context.set_options(ssl::context::no_sslv2);
-
-        boost::filesystem::path pathCertFile(GetArg("-rpcsslcertificatechainfile", "server.cert"));
-        if (!pathCertFile.is_absolute()) pathCertFile = boost::filesystem::path(GetDataDir()) / pathCertFile;
-        if (boost::filesystem::exists(pathCertFile)) context.use_certificate_chain_file(pathCertFile.string());
-        else printf("ThreadRPCServer ERROR: missing server certificate file %s\n", pathCertFile.string().c_str());
-
-        boost::filesystem::path pathPKFile(GetArg("-rpcsslprivatekeyfile", "server.pem"));
-        if (!pathPKFile.is_absolute()) pathPKFile = boost::filesystem::path(GetDataDir()) / pathPKFile;
-        if (boost::filesystem::exists(pathPKFile)) context.use_private_key_file(pathPKFile.string(), ssl::context::pem);
-        else printf("ThreadRPCServer ERROR: missing server private key file %s\n", pathPKFile.string().c_str());
-
-        string strCiphers = GetArg("-rpcsslciphers", "TLSv1+HIGH:!SSLv2:!aNULL:!eNULL:!AH:!3DES:@STRENGTH");
-#if BOOST_VERSION >= 106600
-        SSL_CTX_set_cipher_list(context.native_handle(), strCiphers.c_str());
-#else
-        SSL_CTX_set_cipher_list(context.impl(), strCiphers.c_str());
-#endif
-    }
 
     // Try a dual IPv6/IPv4 socket, falling back to separate IPv4 and IPv6 sockets
     const bool loopback = !mapArgs.count("-rpcallowip");
@@ -871,7 +831,7 @@ void ThreadRPCServer2(void* parg)
         acceptor->bind(endpoint);
         acceptor->listen(listen_backlog());
 
-        RPCListen(acceptor, context, fUseSSL);
+        RPCListen(acceptor, fUseSSL);
         // Cancel outstanding listen-requests for this acceptor when shutting down
         StopRequests.connect(signals2::slot<void ()>(
                     static_cast<void (ip::tcp::acceptor::*)()>(&ip::tcp::acceptor::close), acceptor.get())
@@ -897,7 +857,7 @@ void ThreadRPCServer2(void* parg)
             acceptor->bind(endpoint);
             acceptor->listen(listen_backlog());
 
-            RPCListen(acceptor, context, fUseSSL);
+            RPCListen(acceptor, fUseSSL);
             // Cancel outstanding listen-requests for this acceptor when shutting down
             StopRequests.connect(signals2::slot<void ()>(
                         static_cast<void (ip::tcp::acceptor::*)()>(&ip::tcp::acceptor::close), acceptor.get())
@@ -1138,12 +1098,9 @@ Object CallRPC(const string& strMethod, const Array& params)
                 GetConfigFile().string().c_str()));
 
     // Connect to localhost
-    bool fUseSSL = GetBoolArg("-rpcssl");
     asio_io io_service;
-    ssl::context context(ssl::context::sslv23);
-    context.set_options(ssl::context::no_sslv2);
-    asio::ssl::stream<asio::ip::tcp::socket> sslStream(io_service, context);
-    SSLIOStreamDevice<asio::ip::tcp> d(sslStream, fUseSSL);
+    asio::ip::tcp::socket sslStream(io_service);
+    SSLIOStreamDevice<asio::ip::tcp> d(sslStream, false);
     iostreams::stream< SSLIOStreamDevice<asio::ip::tcp> > stream(d);
     if (!d.connect(GetArg("-rpcconnect", "127.0.0.1"), GetArg("-rpcport", itostr(GetDefaultRPCPort()))))
         throw runtime_error("couldn't connect to server");

@@ -5,6 +5,7 @@
 #include "magirpc.h"
 #include "guiutil.h"
 #include "guiconstants.h"
+#include "crypto/sha256.h"
 #include <db_cxx.h>
 
 #include <QTime>
@@ -15,7 +16,6 @@
 #include <QUrl>
 #include <QScrollBar>
 
-#include <openssl/crypto.h>
 
 // TODO: make it possible to filter out categories (esp debug messages when implemented)
 // TODO: receive errors and debug messages through ClientModel
@@ -183,11 +183,7 @@ RPCConsole::RPCConsole(QWidget *parent) :
     // set library version labels
 //    ui->openSSLVersion->setText(SSLeay_version(SSLEAY_VERSION));
 
-#if defined(LIBRESSL_VERSION_NUMBER) || (OPENSSL_VERSION_NUMBER < 0x10100000L)
-     ui->openSSLVersion->setText(SSLeay_version(SSLEAY_VERSION));
-#else
-     ui->openSSLVersion->setText(OpenSSL_version(OPENSSL_VERSION));
-#endif
+     ui->openSSLVersion->setText(QString("Zero-OpenSSL (libsecp256k1 + %1)").arg(QString::fromStdString(SHA256AutoDetect())));
     ui->berkeleyDBVersion->setText(DbEnv::version(0, 0, 0));
 
     startExecutor();
