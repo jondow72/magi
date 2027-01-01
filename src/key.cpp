@@ -2,6 +2,7 @@
 // Distributed under the MIT/X11 software license, see the accompanying
 // file COPYING or http://opensource.org.
 
+#include <cerrno>
 #include <cstring>
 #include <vector>
 #include <sys/random.h>
@@ -12,7 +13,6 @@
 #include <secp256k1.h>
 #include <secp256k1_recovery.h>
 
-// Zero-OpenSSL secure memory wipe
 static inline void memory_cleanse(void *ptr, size_t len)
 {
     if (ptr && len > 0) {
@@ -20,7 +20,6 @@ static inline void memory_cleanse(void *ptr, size_t len)
     }
 }
 
-// Zero-OpenSSL OS cryptographic random bytes
 static void GetStrongRandBytes(unsigned char *buf, size_t num)
 {
     size_t offset = 0;
@@ -37,7 +36,6 @@ static void GetStrongRandBytes(unsigned char *buf, size_t num)
 static secp256k1_context* secp256k1_context_sign = nullptr;
 static secp256k1_context* secp256k1_context_verify = nullptr;
 
-// Helper to ensure contexts are initialized even if called before ECC_Start()
 static secp256k1_context* GetVerifyContext()
 {
     if (!secp256k1_context_verify) {
@@ -76,8 +74,6 @@ void ECC_Stop()
     }
 }
 
-// Parse a loose DER/BER ECDSA signature into a secp256k1_ecdsa_signature
-// (matches Bitcoin Core contrib/lax_der_parsing.c for historical block compatibility)
 static int ecdsa_signature_parse_der_lax(const secp256k1_context* ctx, secp256k1_ecdsa_signature* sig, const unsigned char *input, size_t inputlen)
 {
     size_t rpos, rlen, spos, slen;
@@ -193,7 +189,6 @@ static int ecdsa_signature_parse_der_lax(const secp256k1_context* ctx, secp256k1
     return 1;
 }
 
-// Import/Export OpenSSL-compatible 279-byte DER private keys for wallet.dat compatibility
 static int ec_privkey_import_der(const secp256k1_context* ctx, unsigned char *out32, const unsigned char *privkey, size_t privkeylen)
 {
     const unsigned char *end = privkey + privkeylen;
@@ -212,10 +207,8 @@ static int ec_privkey_import_der(const secp256k1_context* ctx, unsigned char *ou
     }
     if (end - privkey < (ptrdiff_t)lenb) return 0;
     end = privkey + lenb;
-    // Version: 0x02 0x01 0x01
     if (end - privkey < 3 || privkey[0] != 0x02u || privkey[1] != 0x01u || privkey[2] != 0x01u) return 0;
     privkey += 3;
-    // Octet string: 0x04 <len> <32-byte key>
     if (end - privkey < 2 || privkey[0] != 0x04u) return 0;
     size_t oslen = privkey[1];
     privkey += 2;
@@ -306,244 +299,222 @@ void CKey::SetCompressedPubKey()
 
 void CKey::Reset()
 {
-    memory_cleanse(vchSecret, sizeof(vchSecret));
-    fSecretSet = false;
-    vchPubKey.clear();
-    fCompressedPubKey = false;
-    fSet = false;
+memory_cleanse(vchSecret, sizeof(vchSecret));
+fSecretSet = false;
+vchPubKey.clear();
+fCompressedPubKey = false;
+fSet = false;
 }
-
 CKey::CKey()
 {
-    std::memset(vchSecret, 0, sizeof(vchSecret));
-    Reset();
+std::memset(vchSecret, 0, sizeof(vchSecret));
+Reset();
 }
-
 CKey::CKey(const CKey& b)
 {
-    std::memcpy(vchSecret, b.vchSecret, sizeof(vchSecret));
-    fSecretSet = b.fSecretSet;
-    vchPubKey = b.vchPubKey;
-    fSet = b.fSet;
-    fCompressedPubKey = b.fCompressedPubKey;
+std::memcpy(vchSecret, b.vchSecret, sizeof(vchSecret));
+fSecretSet = b.fSecretSet;
+vchPubKey = b.vchPubKey;
+fSet = b.fSet;
+fCompressedPubKey = b.fCompressedPubKey;
 }
-
 CKey& CKey::operator=(const CKey& b)
 {
-    if (this != &b) {
-        std::memcpy(vchSecret, b.vchSecret, sizeof(vchSecret));
-        fSecretSet = b.fSecretSet;
-        vchPubKey = b.vchPubKey;
-        fSet = b.fSet;
-        fCompressedPubKey = b.fCompressedPubKey;
-    }
-    return (*this);
+if (this != &b) {
+std::memcpy(vchSecret, b.vchSecret, sizeof(vchSecret));
+fSecretSet = b.fSecretSet;
+vchPubKey = b.vchPubKey;
+fSet = b.fSet;
+fCompressedPubKey = b.fCompressedPubKey;
 }
-
+return (*this);
+}
 CKey::~CKey()
 {
-    memory_cleanse(vchSecret, sizeof(vchSecret));
+memory_cleanse(vchSecret, sizeof(vchSecret));
 }
-
 bool CKey::IsNull() const
 {
-    return !fSet;
+return !fSet;
 }
-
 bool CKey::IsCompressed() const
 {
-    return fCompressedPubKey;
+return fCompressedPubKey;
 }
-
 void CKey::MakeNewKey(bool fCompressed)
 {
-    do {
-        RAND_bytes(vchSecret, sizeof(vchSecret));
-    } while (!secp256k1_ec_seckey_verify(GetSignContext(), vchSecret));
-    fSecretSet = true;
-    fCompressedPubKey = fCompressed;
-    fSet = true;
-    secp256k1_pubkey pubkey;
-    if (!secp256k1_ec_pubkey_create(GetSignContext(), &pubkey, vchSecret))
-    throw key_error("CKey::MakeNewKey() : secp256k1_ec_pubkey_create failed");
-    size_t len = fCompressed ? 33 : 65;
-    vchPubKey.resize(len);
-    secp256k1_ec_pubkey_serialize(GetSignContext(), vchPubKey.data(), &len, &pubkey,
-    fCompressed ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
+do {
+GetStrongRandBytes(vchSecret, sizeof(vchSecret));
+} while (!secp256k1_ec_seckey_verify(GetSignContext(), vchSecret));
+fSecretSet = true;
+fCompressedPubKey = fCompressed;
+fSet = true;
+secp256k1_pubkey pubkey;
+if (!secp256k1_ec_pubkey_create(GetSignContext(), &pubkey, vchSecret))
+throw key_error("CKey::MakeNewKey() : secp256k1_ec_pubkey_create failed");
+size_t len = fCompressed ? 33 : 65;
+vchPubKey.resize(len);
+secp256k1_ec_pubkey_serialize(GetSignContext(), vchPubKey.data(), &len, &pubkey,
+fCompressed ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
 }
-
 bool CKey::SetPrivKey(const CPrivKey& vchPrivKey)
 {
-    unsigned char sec[32];
-    if (ec_privkey_import_der(GetSignContext(), sec, vchPrivKey.data(), vchPrivKey.size())) {
-    // Detect whether the stored DER key had a compressed (33-byte) or uncompressed (65-byte) pubkey
-    // Compressed DER keys have 0xA1 0x24 0x03 0x22 0x00 followed by 33 bytes (total ~214 bytes)
-    bool fCompressed = (vchPrivKey.size() < 250);
-    CSecret vchSec(sec, sec + 32);
-    memory_cleanse(sec, sizeof(sec));
-    return SetSecret(vchSec, fCompressed);
-    }
-    memory_cleanse(sec, sizeof(sec));
-    Reset();
-    return false;
+unsigned char sec[32];
+if (ec_privkey_import_der(GetSignContext(), sec, vchPrivKey.data(), vchPrivKey.size())) {
+bool fCompressed = (vchPrivKey.size() < 250);
+CSecret vchSec(sec, sec + 32);
+memory_cleanse(sec, sizeof(sec));
+return SetSecret(vchSec, fCompressed);
 }
-
+memory_cleanse(sec, sizeof(sec));
+Reset();
+return false;
+}
 bool CKey::SetSecret(const CSecret& vchSecretIn, bool fCompressed)
 {
-    if (vchSecretIn.size() != 32)
-    throw key_error("CKey::SetSecret() : secret must be 32 bytes");
-    if (!secp256k1_ec_seckey_verify(GetSignContext(), vchSecretIn.data()))
-    throw key_error("CKey::SetSecret() : invalid secret key");
-    std::memcpy(vchSecret, vchSecretIn.data(), 32);
-    fSecretSet = true;
-    fCompressedPubKey = (fCompressed || fCompressedPubKey);
-    fSet = true;
-    secp256k1_pubkey pubkey;
-    if (!secp256k1_ec_pubkey_create(GetSignContext(), &pubkey, vchSecret))
-    throw key_error("CKey::SetSecret() : secp256k1_ec_pubkey_create failed");
-    size_t len = fCompressedPubKey ? 33 : 65;
-    vchPubKey.resize(len);
-    secp256k1_ec_pubkey_serialize(GetSignContext(), vchPubKey.data(), &len, &pubkey,
-    fCompressedPubKey ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
-    return true;
+if (vchSecretIn.size() != 32)
+throw key_error("CKey::SetSecret() : secret must be 32 bytes");
+if (!secp256k1_ec_seckey_verify(GetSignContext(), vchSecretIn.data()))
+throw key_error("CKey::SetSecret() : invalid secret key");
+std::memcpy(vchSecret, vchSecretIn.data(), 32);
+fSecretSet = true;
+fCompressedPubKey = (fCompressed || fCompressedPubKey);
+fSet = true;
+secp256k1_pubkey pubkey;
+if (!secp256k1_ec_pubkey_create(GetSignContext(), &pubkey, vchSecret))
+throw key_error("CKey::SetSecret() : secp256k1_ec_pubkey_create failed");
+size_t len = fCompressedPubKey ? 33 : 65;
+vchPubKey.resize(len);
+secp256k1_ec_pubkey_serialize(GetSignContext(), vchPubKey.data(), &len, &pubkey,
+fCompressedPubKey ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
+return true;
 }
-
 CSecret CKey::GetSecret(bool &fCompressed) const
 {
-    if (!fSecretSet)
-    throw key_error("CKey::GetSecret() : secret key not set");
-    fCompressed = fCompressedPubKey;
-    return CSecret(vchSecret, vchSecret + 32);
+if (!fSecretSet)
+throw key_error("CKey::GetSecret() : secret key not set");
+fCompressed = fCompressedPubKey;
+return CSecret(vchSecret, vchSecret + 32);
 }
-
 CPrivKey CKey::GetPrivKey() const
 {
-    if (!fSecretSet)
-    throw key_error("CKey::GetPrivKey() : secret key not set");
-    CPrivKey vchPrivKey(279, 0);
-    size_t nSize = vchPrivKey.size();
-    if (!ec_privkey_export_der(GetSignContext(), vchPrivKey.data(), &nSize, vchSecret, fCompressedPubKey))
-    throw key_error("CKey::GetPrivKey() : ec_privkey_export_der failed");
-    vchPrivKey.resize(nSize);
-    return vchPrivKey;
+if (!fSecretSet)
+throw key_error("CKey::GetPrivKey() : secret key not set");
+CPrivKey vchPrivKey(279, 0);
+size_t nSize = vchPrivKey.size();
+if (!ec_privkey_export_der(GetSignContext(), vchPrivKey.data(), &nSize, vchSecret, fCompressedPubKey))
+throw key_error("CKey::GetPrivKey() : ec_privkey_export_der failed");
+vchPrivKey.resize(nSize);
+return vchPrivKey;
 }
-
 bool CKey::SetPubKey(const CPubKey& vchPubKeyIn)
 {
-    if (vchPubKeyIn.vchPubKey.empty()) {
-    Reset();
-    return false;
-    }
-    secp256k1_pubkey pubkey;
-    if (secp256k1_ec_pubkey_parse(GetVerifyContext(), &pubkey, vchPubKeyIn.vchPubKey.data(), vchPubKeyIn.vchPubKey.size())) {
-        Reset();
-        vchPubKey = vchPubKeyIn.vchPubKey;
-        fCompressedPubKey = (vchPubKey.size() == 33);
-        fSet = true;
-        return true;
-    }
-    Reset();
-    return false;
+if (vchPubKeyIn.vchPubKey.empty()) {
+Reset();
+return false;
 }
-
+secp256k1_pubkey pubkey;
+if (secp256k1_ec_pubkey_parse(GetVerifyContext(), &pubkey, vchPubKeyIn.vchPubKey.data(), vchPubKeyIn.vchPubKey.size())) {
+Reset();
+vchPubKey = vchPubKeyIn.vchPubKey;
+fCompressedPubKey = (vchPubKey.size() == 33);
+fSet = true;
+return true;
+}
+Reset();
+return false;
+}
 CPubKey CKey::GetPubKey() const
 {
-    if (!fSet || vchPubKey.empty())
-    throw key_error("CKey::GetPubKey() : public key not set");
-    return CPubKey(vchPubKey);
+if (!fSet || vchPubKey.empty())
+throw key_error("CKey::GetPubKey() : public key not set");
+return CPubKey(vchPubKey);
 }
-
 bool CKey::Sign(uint256 hash, std::vector& vchSig)
 {
-    if (!fSecretSet)
-    return false;
-    secp256k1_ecdsa_signature sig;
-    if (!secp256k1_ecdsa_sign(GetSignContext(), &sig, (const unsigned char*)&hash, vchSecret, secp256k1_nonce_function_rfc6979, nullptr)) {
-        vchSig.clear();
-        return false;
-    }
-    vchSig.resize(72);
-    size_t nSize = 72;
-    secp256k1_ecdsa_signature_serialize_der(GetSignContext(), vchSig.data(), &nSize, &sig);
-    vchSig.resize(nSize);
-    return true;
+if (!fSecretSet)
+return false;
+secp256k1_ecdsa_signature sig;
+if (!secp256k1_ecdsa_sign(GetSignContext(), &sig, (const unsigned char*)&hash, vchSecret, secp256k1_nonce_function_rfc6979, nullptr)) {
+vchSig.clear();
+return false;
 }
-
+vchSig.resize(72);
+size_t nSize = 72;
+secp256k1_ecdsa_signature_serialize_der(GetSignContext(), vchSig.data(), &nSize, &sig);
+vchSig.resize(nSize);
+return true;
+}
 bool CKey::SignCompact(uint256 hash, std::vector& vchSig)
 {
-    if (!fSecretSet)
-    return false;
-    secp256k1_ecdsa_recoverable_signature sig;
-    if (!secp256k1_ecdsa_sign_recoverable(GetSignContext(), &sig, (const unsigned char*)&hash, vchSecret, secp256k1_nonce_function_rfc6979, nullptr))
-    return false;
-    vchSig.resize(65);
-    int nRecId = 0;
-    secp256k1_ecdsa_recoverable_signature_serialize_compact(GetSignContext(), &vchSig[1], &nRecId, &sig);
-    vchSig[0] = nRecId + 27 + (fCompressedPubKey ? 4 : 0);
-    return true;
+if (!fSecretSet)
+return false;
+secp256k1_ecdsa_recoverable_signature sig;
+if (!secp256k1_ecdsa_sign_recoverable(GetSignContext(), &sig, (const unsigned char*)&hash, vchSecret, secp256k1_nonce_function_rfc6979, nullptr))
+return false;
+vchSig.resize(65);
+int nRecId = 0;
+secp256k1_ecdsa_recoverable_signature_serialize_compact(GetSignContext(), &vchSig[1], &nRecId, &sig);
+vchSig[0] = nRecId + 27 + (fCompressedPubKey ? 4 : 0);
+return true;
 }
-
 bool CKey::SetCompactSignature(uint256 hash, const std::vector& vchSig)
 {
-    if (vchSig.size() != 65)
-    return false;
-    int nV = vchSig[0];
-    if (nV < 27 || nV >= 35)
-    return false;
-    bool fCompressed = (nV >= 31);
-    int nRecId = (nV - 27) & 3;
-    secp256k1_ecdsa_recoverable_signature sig;
-    if (!secp256k1_ecdsa_recoverable_signature_parse_compact(GetVerifyContext(), &sig, &vchSig[1], nRecId))
-    return false;
-    secp256k1_pubkey pubkey;
-    if (!secp256k1_ecdsa_recover(GetVerifyContext(), &pubkey, &sig, (const unsigned char*)&hash))
-    return false;
-    Reset();
-    fCompressedPubKey = fCompressed;
-    size_t len = fCompressed ? 33 : 65;
-    vchPubKey.resize(len);
-    secp256k1_ec_pubkey_serialize(GetVerifyContext(), vchPubKey.data(), &len, &pubkey,
-    fCompressed ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
-    fSet = true;
-    return true;
+if (vchSig.size() != 65)
+return false;
+int nV = vchSig[0];
+if (nV < 27 || nV >= 35)
+return false;
+bool fCompressed = (nV >= 31);
+int nRecId = (nV - 27) & 3;
+secp256k1_ecdsa_recoverable_signature sig;
+if (!secp256k1_ecdsa_recoverable_signature_parse_compact(GetVerifyContext(), &sig, &vchSig[1], nRecId))
+return false;
+secp256k1_pubkey pubkey;
+if (!secp256k1_ecdsa_recover(GetVerifyContext(), &pubkey, &sig, (const unsigned char*)&hash))
+return false;
+Reset();
+fCompressedPubKey = fCompressed;
+size_t len = fCompressed ? 33 : 65;
+vchPubKey.resize(len);
+secp256k1_ec_pubkey_serialize(GetVerifyContext(), vchPubKey.data(), &len, &pubkey,
+fCompressed ? SECP256K1_EC_COMPRESSED : SECP256K1_EC_UNCOMPRESSED);
+fSet = true;
+return true;
 }
-
 bool CKey::Verify(uint256 hash, const std::vector& vchSig)
 {
-    if (vchSig.empty() || !fSet || vchPubKey.empty())
-    return false;
-    secp256k1_pubkey pubkey;
-    if (!secp256k1_ec_pubkey_parse(GetVerifyContext(), &pubkey, vchPubKey.data(), vchPubKey.size()))
-    return false;
-    secp256k1_ecdsa_signature sig;
-    if (!ecdsa_signature_parse_der_lax(GetVerifyContext(), &sig, vchSig.data(), vchSig.size()))
-    return false;
-    // Normalize high-S signatures so libsecp256k1 accepts legacy malleable signatures
-    secp256k1_ecdsa_signature_normalize(GetVerifyContext(), &sig, &sig);
-    return secp256k1_ecdsa_verify(GetVerifyContext(), &sig, (const unsigned char*)&hash, &pubkey) == 1;
+if (vchSig.empty() || !fSet || vchPubKey.empty())
+return false;
+secp256k1_pubkey pubkey;
+if (!secp256k1_ec_pubkey_parse(GetVerifyContext(), &pubkey, vchPubKey.data(), vchPubKey.size()))
+return false;
+secp256k1_ecdsa_signature sig;
+if (!ecdsa_signature_parse_der_lax(GetVerifyContext(), &sig, vchSig.data(), vchSig.size()))
+return false;
+secp256k1_ecdsa_signature_normalize(GetVerifyContext(), &sig, &sig);
+return secp256k1_ecdsa_verify(GetVerifyContext(), &sig, (const unsigned char*)&hash, &pubkey) == 1;
 }
-
 bool CKey::VerifyCompact(uint256 hash, const std::vector& vchSig)
 {
-    CKey key;
-    if (!key.SetCompactSignature(hash, vchSig))
-    return false;
-    return GetPubKey() == key.GetPubKey();
+CKey key;
+if (!key.SetCompactSignature(hash, vchSig))
+return false;
+return GetPubKey() == key.GetPubKey();
 }
-
 bool CKey::IsValid()
 {
-    if (!fSet)
-    return false;
-    if (fSecretSet) {
-        if (!secp256k1_ec_seckey_verify(GetSignContext(), vchSecret))
-        return false;
-        bool fCompr;
-        CSecret secret = GetSecret(fCompr);
-        CKey key2;
-        key2.SetSecret(secret, fCompr);
-        return GetPubKey() == key2.GetPubKey();
-    }
-    secp256k1_pubkey pubkey;
-    return secp256k1_ec_pubkey_parse(GetVerifyContext(), &pubkey, vchPubKey.data(), vchPubKey.size()) == 1;
+if (!fSet)
+return false;
+if (fSecretSet) {
+if (!secp256k1_ec_seckey_verify(GetSignContext(), vchSecret))
+return false;
+bool fCompr;
+CSecret secret = GetSecret(fCompr);
+CKey key2;
+key2.SetSecret(secret, fCompr);
+return GetPubKey() == key2.GetPubKey();
+}
+secp256k1_pubkey pubkey;
+return secp256k1_ec_pubkey_parse(GetVerifyContext(), &pubkey, vchPubKey.data(), vchPubKey.size()) == 1;
 }
