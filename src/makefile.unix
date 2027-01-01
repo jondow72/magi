@@ -188,6 +188,11 @@ leveldb/libleveldb.a:
 	@echo "Building LevelDB ..."; cd leveldb; make libleveldb.a libmemenv.a; cd ..;
 obj/txdb.o: leveldb/libleveldb.a
 
+secp256k1/.libs/libsecp256k1.a:
+	@echo "Building libsecp256k1..." && cd secp256k1 && ./autogen.sh && ./configure --enable-module-recovery --disable-shared --with-pic && $(MAKE)
+
+
+
 test check: test_magi FORCE
 	./test_magi
 
