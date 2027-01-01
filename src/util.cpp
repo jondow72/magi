@@ -29,8 +29,8 @@ namespace boost {
 #include <boost/filesystem/fstream.hpp>
 #include <boost/foreach.hpp>
 #include <boost/thread.hpp>
-#include <openssl/crypto.h>
-#include <openssl/rand.h>
+#include <cerrno>
+#include <sys/random.h>
 #include <stdarg.h>
 
 #ifdef WIN32
@@ -91,90 +91,29 @@ const char *websiteUrl = "http://www.m-chain.org/";
 const char *feedbackUrl = "http://www.m-chain.org/feedback";
 #endif
 
-// Init OpenSSL library multithreading support
-static CCriticalSection** ppmutexOpenSSL;
-void locking_callback(int mode, int i, const char* file, int line)
-{
-    if (mode & CRYPTO_LOCK) {
-        ENTER_CRITICAL_SECTION(*ppmutexOpenSSL[i]);
-    } else {
-        LEAVE_CRITICAL_SECTION(*ppmutexOpenSSL[i]);
-    }
-}
-
 LockedPageManager LockedPageManager::instance;
 
-// Init
-class CInit
+static void GetOSRandBytes(unsigned char *buf, size_t num)
 {
-public:
-    CInit()
-    {
-        // Init OpenSSL library multithreading support
-        ppmutexOpenSSL = (CCriticalSection**)OPENSSL_malloc(CRYPTO_num_locks() * sizeof(CCriticalSection*));
-        for (int i = 0; i < CRYPTO_num_locks(); i++)
-            ppmutexOpenSSL[i] = new CCriticalSection();
-        CRYPTO_set_locking_callback(locking_callback);
-
-#ifdef WIN32
-        // Seed random number generator with screen scrape and other hardware sources
-        RAND_screen();
-#endif
-
-        // Seed random number generator with performance counter
-        RandAddSeed();
-    }
-    ~CInit()
-    {
-        // Shutdown OpenSSL library multithreading support
-        CRYPTO_set_locking_callback(NULL);
-        for (int i = 0; i < CRYPTO_num_locks(); i++)
-            delete ppmutexOpenSSL[i];
-        OPENSSL_free(ppmutexOpenSSL);
+    size_t offset = 0;
+    while (offset < num) {
+        ssize_t ret = getrandom(buf + offset, num - offset, 0);
+        if (ret < 0) {
+            if (errno == EINTR) continue;
+            throw std::runtime_error("GetOSRandBytes(): getrandom() failed");
+        }
+        offset += static_cast<size_t>(ret);
     }
 }
-instance_of_cinit;
-
-
-
-
-
-
-
 
 void RandAddSeed()
 {
-    // Seed with CPU performance counter
-    int64 nCounter = GetPerformanceCounter();
-    RAND_add(&nCounter, sizeof(nCounter), 1.5);
-    memset(&nCounter, 0, sizeof(nCounter));
+    // OS kernel CSPRNG (getrandom) is already seeded by hardware entropy
 }
 
 void RandAddSeedPerfmon()
 {
-    RandAddSeed();
-
-    // This can take up to 2 seconds, so only do it every 10 minutes
-    static int64 nLastPerfmon;
-    if (GetTime() < nLastPerfmon + 10 * 60)
-        return;
-    nLastPerfmon = GetTime();
-
-#ifdef WIN32
-    // Don't need this on Linux, OpenSSL automatically uses /dev/urandom
-    // Seed with the entire set of perfmon data
-    unsigned char pdata[250000];
-    memset(pdata, 0, sizeof(pdata));
-    unsigned long nSize = sizeof(pdata);
-    long ret = RegQueryValueExA(HKEY_PERFORMANCE_DATA, "Global", NULL, NULL, pdata, &nSize);
-    RegCloseKey(HKEY_PERFORMANCE_DATA);
-    if (ret == ERROR_SUCCESS)
-    {
-        RAND_add(pdata, nSize, nSize/100.0);
-        memset(pdata, 0, nSize);
-        printf("RandAddSeed() %lu bytes\n", nSize);
-    }
-#endif
+    // No-op on Linux; getrandom() reads directly from the kernel CSPRNG
 }
 
 uint64 GetRand(uint64 nMax)
@@ -187,7 +126,7 @@ uint64 GetRand(uint64 nMax)
     uint64 nRange = (std::numeric_limits<uint64>::max() / nMax) * nMax;
     uint64 nRand = 0;
     do
-        RAND_bytes((unsigned char*)&nRand, sizeof(nRand));
+        GetOSRandBytes((unsigned char*)&nRand, sizeof(nRand));
     while (nRand >= nRange);
     return (nRand % nMax);
 }
@@ -200,14 +139,9 @@ int GetRandInt(int nMax)
 uint256 GetRandHash()
 {
     uint256 hash;
-    RAND_bytes((unsigned char*)&hash, sizeof(hash));
+    GetOSRandBytes((unsigned char*)&hash, sizeof(hash));
     return hash;
 }
-
-
-
-
-
 
 static FILE* fileout = NULL;
 
