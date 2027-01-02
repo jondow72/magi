@@ -505,3 +505,11 @@ contains(RELEASE, 1) {
 }
 
 system($$QMAKE_LRELEASE -silent $$TRANSLATIONS)
+
+# Automatically build libsecp256k1.a
+gensecp256k1.commands = cd $$PWD/src/secp256k1 && $$QMAKE_CC -O3 -fPIC -I. -Isrc -DENABLE_MODULE_RECOVERY=1 -DECMULT_WINDOW_SIZE=15 -DECMULT_GEN_PREC_BITS=4 -c src/secp256k1.c src/precomputed_ecmult.c src/precomputed_ecmult_gen.c && ar rcs libsecp256k1.a secp256k1.o precomputed_ecmult.o precomputed_ecmult_gen.o
+gensecp256k1.target = $$PWD/src/secp256k1/libsecp256k1.a
+gensecp256k1.depends = FORCE
+PRE_TARGETDEPS += $$PWD/src/secp256k1/libsecp256k1.a
+QMAKE_EXTRA_TARGETS += gensecp256k1
+QMAKE_CLEAN += $$PWD/src/secp256k1/libsecp256k1.a $$PWD/src/secp256k1/*.o
