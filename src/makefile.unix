@@ -173,6 +173,7 @@ OBJS= \
     obj/tiger.o \
     obj/whirlpool.o \
     obj/magimath.o \
+    obj/crypto/sha1.o \
     obj/crypto/sha256.o \
     obj/crypto/ripemd160.o \
     obj/crypto/sha512.o \
