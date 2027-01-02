@@ -114,8 +114,25 @@ contains(BITCOIN_NEED_QT_PLUGINS, 1) {
     QTPLUGIN += qcncodecs qjpcodecs qtwcodecs qkrcodecs qtaccessiblewidgets
 }
 
-INCLUDEPATH += src/leveldb/include src/leveldb/helpers
-LIBS += $$PWD/src/leveldb/libleveldb.a $$PWD/src/leveldb/libmemenv.a
+INCLUDEPATH += src/leveldb/include src/leveldb/helpers src/secp256k1/include
+LIBS += $$PWD/src/leveldb/libleveldb.a $$PWD/src/leveldb/libmemenv.a $$PWD/src/secp256k1/libsecp256k1.a
+
+equals(QMAKE_XCPUARCH, aarch64) {
+    SOURCES += src/crypto/sha256_arm_shani.cpp
+}
+
+SOURCES += src/crypto/sha1.cpp \
+    src/crypto/sha256.cpp \
+    src/crypto/ripemd160.cpp \
+    src/crypto/sha512.cpp \
+    src/crypto/aes.cpp
+
+HEADERS += src/crypto/common.h \
+    src/crypto/sha1.h \
+    src/crypto/sha256.h \
+    src/crypto/ripemd160.h \
+    src/crypto/sha512.h \
+    src/crypto/aes.h
 SOURCES += src/txdb.cpp \
     src/qt/magi.cpp \
     src/qt/magiaddressvalidator.cpp \
@@ -164,11 +181,13 @@ else:equals(QMAKE_XCPUARCH, armv6l) {
     message(Building without SSE2 support)
 }
 else:equals(QMAKE_XCPUARCH, aarch64) {
-    message(Building without SSE2 support)
+    message(Building with ARMv8 Cortex-A76 hardware crypto support)
+    QMAKE_CXXFLAGS += -std=c++17 -mcpu=cortex-a76+crypto -DENABLE_ARM_SHANI
+    QMAKE_CFLAGS += -mcpu=cortex-a76+crypto
 }
 else {
     message(Building with SSE2 support)
-    QMAKE_CXXFLAGS += -msse2
+    QMAKE_CXXFLAGS += -std=c++17 -msse2
     QMAKE_CFLAGS += -msse2
 }
 #endif
@@ -466,7 +485,7 @@ macx:QMAKE_CXXFLAGS_THREAD += -pthread
 # Set libraries and includes at end, to use platform-defined defaults if not overridden
 INCLUDEPATH += $$OPT_INCLUDE_PATH $$BOOST_INCLUDE_PATH $$BDB_INCLUDE_PATH $$OPENSSL_INCLUDE_PATH $$QRENCODE_INCLUDE_PATH $$GMP_INCLUDE_PATH
 LIBS += $$join(OPT_LIB_PATH,,-L,) $$join(BOOST_LIB_PATH,,-L,) $$join(BDB_LIB_PATH,,-L,) $$join(OPENSSL_LIB_PATH,,-L,) $$join(QRENCODE_LIB_PATH,,-L,) $$join(GMP_LIB_PATH,,-L,)
-LIBS += -lssl -lgmp -lcrypto -ldb_cxx$$BDB_LIB_SUFFIX
+LIBS += -lgmp -ldb_cxx$$BDB_LIB_SUFFIX
 LIBS += $$OPT_LIBS
 # -lgdi32 has to happen after -lcrypto (see  #681)
 windows:LIBS += -lws2_32 -lshlwapi -lmswsock -lole32 -loleaut32 -luuid -lgdi32
