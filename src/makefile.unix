@@ -114,7 +114,7 @@ DEBUGFLAGS=-g
 
 # CXXFLAGS can be specified on the make command line, so we use xCXXFLAGS that only
 # adds some defaults in front. Unfortunately, CXXFLAGS=... $(CXXFLAGS) does not work.
-xCXXFLAGS=-O2 -pthread -Wall -Wextra -Wformat -Wformat-security -Wno-unused-parameter \
+xCXXFLAGS=-O3 -DNDEBUG -pthread -Wall -Wextra -Wformat -Wformat-security -Wno-unused-parameter \
     $(DEBUGFLAGS) $(DEFS) $(HARDENING) $(CXXFLAGS)
 
 # If we have an ARM device, we can't use SSE2 instructions, so don't try to use them.
@@ -126,7 +126,6 @@ ARCH := $(shell uname -m)
 ifeq ($(ARCH),aarch64)
     # Raspberry Pi 5 (ARMv8 Cortex-A76 hardware SHA-256)
     xCXXFLAGS += -std=c++17 -mcpu=cortex-a76+crypto -DENABLE_ARM_SHANI
-    OBJS += obj/crypto/sha256_arm_shani.o
 else
     # Intel/x86_64 test machine
     xCXXFLAGS += -std=c++17 -msse2
@@ -177,7 +176,11 @@ OBJS= \
     obj/crypto/sha256.o \
     obj/crypto/ripemd160.o \
     obj/crypto/sha512.o \
-    obj/crypto/aes.o    
+    obj/crypto/aes.o
+
+ifeq ($(ARCH),aarch64)
+    OBJS += obj/crypto/sha256_arm_shani.o
+endif
 
 all: magid
 
@@ -210,6 +213,7 @@ clientversion.cpp: obj/build.h
 DEFS += -DHAVE_BUILD_INFO
 
 obj/%.o: %.cpp
+	@mkdir -p $(@D)
 	$(CXX) -c $(xCXXFLAGS) -MMD -MF $(@:%.o=%.d) -o $@ $<
 	@cp $(@:%.o=%.d) $(@:%.o=%.P); \
 	  sed -e 's/#.*//' -e 's/^[^:]*: *//' -e 's/ *\\$$//' \
@@ -254,7 +258,9 @@ test_magi: $(TESTOBJS) $(filter-out obj/init.o,$(OBJS:obj/%=obj/%))
 
 clean:
 	-rm -f magid test_magi
-	-rm -f obj/*.o
+	-rm -f obj/*.o obj/crypto/*.o
+	-rm -f obj/crypto/*.P
+	-rm -f secp256k1/*.o secp256k1/libsecp256k1.a
 	-rm -f obj-test/*.o
 	-rm -f obj/*.P
 	-rm -f obj-test/*.P
