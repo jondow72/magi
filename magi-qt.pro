@@ -120,6 +120,10 @@ LIBS += $$PWD/src/leveldb/libleveldb.a $$PWD/src/leveldb/libmemenv.a $$PWD/src/s
 equals(QMAKE_XCPUARCH, aarch64) {
     SOURCES += src/crypto/sha256_arm_shani.cpp
 }
+equals(QMAKE_XCPUARCH, x86_64) {
+    SOURCES += src/crypto/sha256_x86_shani.cpp
+    DEFINES += ENABLE_X86_SHANI
+}
 
 SOURCES += src/crypto/sha1.cpp \
     src/crypto/sha256.cpp \
