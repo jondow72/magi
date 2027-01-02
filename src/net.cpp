@@ -5,6 +5,9 @@
 
 #include "db.h"
 #include "net.h"
+#ifndef WIN32
+#include <netinet/tcp.h>
+#endif
 #include "init.h"
 #include "addrman.h"
 #include "ui_interface.h"
@@ -23,7 +26,7 @@
 using namespace std;
 using namespace boost;
 
-static const int MAX_OUTBOUND_CONNECTIONS = 12;
+static const int MAX_OUTBOUND_CONNECTIONS = 32;
 
 void ThreadMessageHandler2(void* parg);
 void ThreadSocketHandler2(void* parg);
@@ -505,6 +508,10 @@ CNode* ConnectNode(CAddress addrConnect, const char *pszDest, int64 nTimeout)
             printf("ConnectSocket() : fcntl non-blocking setting failed, error %d\n", errno);
 #endif
 
+        // Disable Nagle's algorithm for immediate block/inv relay
+        int nNoDelay = 1;
+        setsockopt(hSocket, IPPROTO_TCP, TCP_NODELAY, (const char*)&nNoDelay, sizeof(nNoDelay));
+
         // Add node
         CNode* pnode = new CNode(hSocket, addrConnect, pszDest ? pszDest : "", false);
         if (nTimeout != 0)
@@ -850,6 +857,8 @@ void ThreadSocketHandler2(void* parg)
             else
             {
                 printf("accepted connection %s\n", addr.ToString().c_str());
+                int nNoDelay = 1;
+                setsockopt(hSocket, IPPROTO_TCP, TCP_NODELAY, (const char*)&nNoDelay, sizeof(nNoDelay));
                 CNode* pnode = new CNode(hSocket, addr, "", true);
                 pnode->AddRef();
                 {
