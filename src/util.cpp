@@ -93,14 +93,14 @@ const char *feedbackUrl = "http://www.m-chain.org/feedback";
 
 LockedPageManager LockedPageManager::instance;
 
-static void GetOSRandBytes(unsigned char *buf, size_t num)
+void GetStrongRandBytes(unsigned char *buf, size_t num)
 {
     size_t offset = 0;
     while (offset < num) {
         ssize_t ret = getrandom(buf + offset, num - offset, 0);
         if (ret < 0) {
             if (errno == EINTR) continue;
-            throw std::runtime_error("GetOSRandBytes(): getrandom() failed");
+            throw std::runtime_error("GetStrongRandBytes(): getrandom() failed");
         }
         offset += static_cast<size_t>(ret);
     }
@@ -126,7 +126,7 @@ uint64 GetRand(uint64 nMax)
     uint64 nRange = (std::numeric_limits<uint64>::max() / nMax) * nMax;
     uint64 nRand = 0;
     do
-        GetOSRandBytes((unsigned char*)&nRand, sizeof(nRand));
+        GetStrongRandBytes((unsigned char*)&nRand, sizeof(nRand));
     while (nRand >= nRange);
     return (nRand % nMax);
 }
@@ -139,7 +139,7 @@ int GetRandInt(int nMax)
 uint256 GetRandHash()
 {
     uint256 hash;
-    GetOSRandBytes((unsigned char*)&hash, sizeof(hash));
+    GetStrongRandBytes((unsigned char*)&hash, sizeof(hash));
     return hash;
 }
 
